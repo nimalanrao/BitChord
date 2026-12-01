@@ -20,6 +20,7 @@ import {
   type SpotifyAuthStatus,
 } from '@/extension/useSpotifyAuth';
 import { settingsUi } from './settingsStyles';
+import { LiquidSwitch } from '@/components/LiquidSwitch';
 import { Select } from '@/components/Select';
 
 /** Allowed, or an Allow button that opens the extension's permission page. */
@@ -145,7 +146,7 @@ export function Toggle({ label, detail, checked, onChange }: { label: string; de
         <span>{label}</span>
         {detail && <span className={settingsUi.rowDetail}>{detail}</span>}
       </span>
-      <input type="checkbox" className={settingsUi.switch} checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} />
+      <LiquidSwitch checked={checked} onChange={onChange} />
     </label>
   );
 }

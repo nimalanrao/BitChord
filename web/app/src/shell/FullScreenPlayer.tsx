@@ -1,5 +1,5 @@
-import { Maximize, Minimize, X } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ChevronDown, Maximize, Minimize } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
 import {
   BackwardIcon,
@@ -23,16 +23,17 @@ import { useTrackMotion } from '@/data/apple/motionArt';
 import { sizedArtwork } from '@/lib/artwork';
 import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
-import { useHasVideo, useVideo } from '@/state/video';
+import { useHasVideo } from '@/state/video';
+import { useLyrics } from '@/lyrics/useLyrics';
 import { Credits, PageLink, pageLink } from './Lcd';
-import { LyricsPanel } from './LyricsPanel';
+import { LyricsPanel, preloadLyricFont } from './LyricsPanel';
 import { MeshBackdrop } from './MeshBackdrop';
 import { albumPageFor } from './nowPlayingLinks';
 import { UpNext } from './UpNext';
 import { MixWindowHighlight, NerdStats } from './NerdStats';
 import { useScrubber } from './useScrubber';
 import { VideoQuality } from './VideoQuality';
-import { fadeForVolume, VolumeControl } from './VolumeControl';
+import { VolumeControl } from './VolumeControl';
 
 function useBrowserFullScreen(): boolean {
   return useSyncExternalStore(
@@ -45,10 +46,10 @@ function useBrowserFullScreen(): boolean {
 }
 
 /** The seek line under the track's names: thicker on hover, with the times beneath its ends. */
-function Scrubber() {
-  const { bar, elapsed, remaining, mixLabel, dragging, handlers } = useScrubber();
+function Scrubber({ paused = false }: { paused?: boolean }) {
+  const { bar, elapsed, remaining, mixLabel, dragging, handlers } = useScrubber(paused);
   return (
-    <div className="group/scrub mt-3.5" data-dragging={dragging || undefined}>
+    <div className="group/scrub" data-dragging={dragging || undefined}>
       {/* A taller hit area than the line it carries. */}
       <div className="group/hit flex h-4 cursor-pointer touch-none items-center" {...handlers}>
         <div
@@ -58,7 +59,7 @@ function Scrubber() {
           <MixWindowHighlight />
           <div
             ref={bar}
-            className="relative size-full origin-left scale-x-(--progress) bg-secondary transition-[background-color] duration-120 ease-in [--progress:0] group-hover/hit:bg-primary group-data-dragging/scrub:bg-primary"
+            className="relative size-full origin-left [transform:scaleX(0)] bg-secondary transition-[background-color] duration-120 ease-in group-hover/hit:bg-primary group-data-dragging/scrub:bg-primary"
           />
         </div>
       </div>
@@ -89,7 +90,7 @@ function Transport() {
   const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
 
   return (
-    <div className="mx-auto mt-[clamp(8px,1.6vh,16px)] mb-0 flex h-13 w-[min(100%,315px)] items-center justify-between">
+    <div className="flex h-13 w-full items-center justify-between">
       <button className={toggle} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
         <ShuffleIcon size={30} />
       </button>
@@ -123,6 +124,104 @@ const artworkLayer = 'absolute inset-0 size-full rounded-[inherit] object-cover 
 /** How long the pointer can rest before a playing music video hides its controls. */
 const IDLE_MS = 3000;
 
+/** Measures the floating player pill so the lightweight backdrop bubble matches its exact stadium-pill corners. */
+function getPillClipPath(): string {
+  const pill = document.querySelector<HTMLElement>('[data-player-pill]');
+  if (!pill) return 'inset(calc(100% - 76px) 20px 20px 20px round 28px)';
+  const r = pill.getBoundingClientRect();
+  if (r.width === 0 || r.height === 0) return 'inset(calc(100% - 76px) 20px 20px 20px round 28px)';
+  const top = Math.max(0, r.top);
+  const right = Math.max(0, window.innerWidth - r.right);
+  const bottom = Math.max(0, window.innerHeight - r.bottom);
+  const left = Math.max(0, r.left);
+  return `inset(${top}px ${right}px ${bottom}px ${left}px round ${Math.round(r.height / 2)}px)`;
+}
+
+const OPEN_CLIP = 'inset(0px 0px 0px 0px round 0px)';
+
+/** Computes the FLIP transform placing the cover directly over the pill thumbnail. */
+function artFlipTransform(slot: HTMLElement | null, isPlaying: boolean): string | null {
+  if (!slot) return null;
+  const pillArt = document.querySelector<HTMLElement>('[data-pill-artwork]');
+  if (!pillArt) return null;
+  const from = pillArt.getBoundingClientRect();
+  const to = slot.getBoundingClientRect();
+  if (from.width === 0 || from.height === 0 || to.width === 0 || to.height === 0) return null;
+  const scale = isPlaying ? 1 : 0.92;
+  const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+  const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+  const sx = from.width / (to.width * scale);
+  const sy = from.height / (to.height * scale);
+  return `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+}
+
+const IDENTITY_TRANSFORM = 'translate3d(0px, 0px, 0px) scale(1, 1)';
+
+const cachedEasings = new Map<string, string>();
+function readEasing(varName: string, fallback: string): string {
+  let value = cachedEasings.get(varName);
+  if (value !== undefined) return value;
+  value = getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || fallback;
+  cachedEasings.set(varName, value);
+  return value;
+}
+
+function runAnim(
+  el: HTMLElement,
+  keyframes: Keyframe[],
+  options: KeyframeAnimationOptions,
+  fallbackEasing = 'cubic-bezier(0.22, 1, 0.36, 1)',
+): Animation | null {
+  if (typeof el.animate !== 'function') return null;
+  try {
+    return el.animate(keyframes, options);
+  } catch {
+    return el.animate(keyframes, { ...options, easing: fallbackEasing });
+  }
+}
+
+function readMorphState(root: HTMLElement, artFly: HTMLElement | null, fallbackClip: string) {
+  const csRoot = getComputedStyle(root);
+  const clip =
+    csRoot.clipPath && csRoot.clipPath !== 'none' && csRoot.clipPath !== 'inset(0px)' ? csRoot.clipPath : fallbackClip;
+  const parsedOpacity = Number.parseFloat(csRoot.opacity);
+  const opacity = Number.isFinite(parsedOpacity) ? parsedOpacity : 1;
+  const csArt = artFly ? getComputedStyle(artFly).transform : null;
+  const art = csArt && csArt !== 'none' ? csArt : IDENTITY_TRANSFORM;
+  return { clip, opacity, art };
+}
+
+function LyricsPrewarmer() {
+  useLyrics();
+  useEffect(() => {
+    void preloadLyricFont();
+  }, []);
+  return null;
+}
+
+function DeferredMotionArtwork({
+  title,
+  artist,
+  album,
+  playing,
+}: {
+  title: string | undefined;
+  artist: string | undefined;
+  album: string | undefined;
+  playing: boolean;
+}) {
+  const motion = useTrackMotion(title, artist, album);
+  if (!motion) return null;
+  return (
+    <MotionArtwork
+      key={motion.url}
+      motion={motion}
+      className="absolute inset-0 size-full rounded-[inherit] object-cover opacity-0 transition-opacity duration-600 ease-in data-ready:opacity-100"
+      playing={playing}
+    />
+  );
+}
+
 /**
  * The full-screen player (report §7): the artwork on the left with the
  * track's names, the seek line and the transport under it; the lyrics, the
@@ -141,40 +240,222 @@ export function FullScreenPlayer() {
     const entry = s.queue[s.index]?.track;
     return entry && entry.videoId === s.nowPlaying?.videoId ? entry : null;
   });
-  // Apple's animated sleeve over the cover, as the phone's now-playing shows it.
-  const motion = useTrackMotion(nowPlaying?.title, nowPlaying?.artist, track?.album?.name);
   const { pathname } = useLocation();
   const openedAt = useRef(pathname);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
+  const fullScreenPhase = useUi((s) => s.fullScreenPhase);
+  const modalOpen = useUi((s) => s.modalDepth > 0);
+  const panel = useUi((s) => s.fullScreenPanel);
+  const setPanel = useUi((s) => s.setFullScreenPanel);
   const setFullScreen = useUi((s) => s.setFullScreen);
+  const setFullScreenPhase = useUi((s) => s.setFullScreenPhase);
+  const finishCloseFullScreen = useUi((s) => s.finishCloseFullScreen);
   const video = useHasVideo(nowPlaying?.videoId);
-  // The right-hand column: the lyrics, Up Next, or nothing. Lyrics toggle bottom left, Up Next bottom right.
-  // A music video opens on its own, without the lyrics.
-  const [panel, setPanel] = useState<'lyrics' | 'queue' | null>(() =>
-    nowPlaying && useVideo.getState().videoId === nowPlaying.videoId ? null : 'lyrics',
-  );
-  // Once the listener picks a column, a video arriving late doesn't take it away.
-  const picked = useRef(false);
   const [idle, setIdle] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
+  const [settled, setSettled] = useState(false);
+  const [blurReady, setBlurReady] = useState(false);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const browserFullScreen = useBrowserFullScreen();
   const close = useRef<HTMLButtonElement>(null);
   // Whether this player put the page in the browser's full screen, so closing it leaves it again.
   const enteredBrowserFullScreen = useRef(false);
 
-  // The column follows the toggle alone: whether this track has lyrics, and
-  // from which provider, is the panel's own business to say.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const playerColRef = useRef<HTMLElement>(null);
+  const prevPlayerLeftRef = useRef<number | null>(null);
+  const artSlotRef = useRef<HTMLDivElement>(null);
+  const artFlyRef = useRef<HTMLDivElement>(null);
+  const animsRef = useRef<Animation[]>([]);
+  const hasOpenedRef = useRef(false);
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const artFly = artFlyRef.current;
+    if (!root) return;
+
+    const cancelAnims = () => {
+      for (const a of animsRef.current) a.cancel();
+      animsRef.current = [];
+    };
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const launchOpen = (fromClip: string, fromArt: string | null, fromOpacity = 1) => {
+      hasOpenedRef.current = true;
+      cancelAnims();
+      root.style.clipPath = '';
+      root.style.opacity = '';
+      if (artFly) artFly.style.transform = '';
+      if (!reducedMotion) {
+        root.style.willChange = 'clip-path, opacity';
+        const nextAnims: Animation[] = [];
+        const clipAnim = runAnim(root, [{ clipPath: fromClip }, { clipPath: OPEN_CLIP }], {
+          duration: 420,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        });
+        if (clipAnim) nextAnims.push(clipAnim);
+        if (fromOpacity < 0.99) {
+          const opacityAnim = runAnim(root, [{ opacity: fromOpacity }, { opacity: 1 }], {
+            duration: 120,
+            easing: 'ease-out',
+          });
+          if (opacityAnim) nextAnims.push(opacityAnim);
+        }
+        if (artFly && fromArt && fromArt !== IDENTITY_TRANSFORM) {
+          artFly.style.willChange = 'transform';
+          const artAnim = runAnim(artFly, [{ transform: fromArt }, { transform: IDENTITY_TRANSFORM }], {
+            duration: 520,
+            easing: readEasing('--spring-hero', 'cubic-bezier(0.22, 1, 0.36, 1)'),
+          });
+          if (artAnim) nextAnims.push(artAnim);
+        }
+        animsRef.current = nextAnims;
+      }
+      root.dataset.fsPhase = 'open';
+      setFullScreenPhase('open');
+    };
+
+    if (fullScreenPhase === 'opening') {
+      if (hasOpenedRef.current) {
+        const cur = readMorphState(root, artFly, getPillClipPath());
+        launchOpen(cur.clip, cur.art, cur.opacity);
+        return;
+      }
+
+      const pillClip = getPillClipPath();
+      const artFlip = reducedMotion ? null : artFlipTransform(artSlotRef.current, playingRef.current);
+
+      root.dataset.fsPhase = 'entering';
+      root.style.willChange = 'clip-path, opacity';
+      root.style.clipPath = reducedMotion ? '' : pillClip;
+      if (artFly && artFlip) {
+        artFly.style.willChange = 'transform';
+        artFly.style.transform = artFlip;
+      }
+
+      const raf = requestAnimationFrame(() => launchOpen(pillClip, artFlip));
+      return () => cancelAnimationFrame(raf);
+    }
+
+    if (fullScreenPhase === 'open') {
+      root.dataset.fsPhase = 'open';
+      const settleTimer = setTimeout(() => {
+        root.style.willChange = 'auto';
+        if (artFly) artFly.style.willChange = 'auto';
+        setSettled(true);
+      }, reducedMotion ? 16 : 430);
+      const blurTimer = setTimeout(() => {
+        setBlurReady(true);
+      }, reducedMotion ? 16 : 630);
+      return () => {
+        clearTimeout(settleTimer);
+        clearTimeout(blurTimer);
+      };
+    }
+
+    if (fullScreenPhase === 'closing') {
+      const cur = readMorphState(root, artFly, OPEN_CLIP);
+      cancelAnims();
+      root.style.clipPath = '';
+      if (artFly) artFly.style.transform = '';
+
+      const pillClip = getPillClipPath();
+      const artFlip = reducedMotion ? null : artFlipTransform(artSlotRef.current, playingRef.current);
+
+      root.dataset.fsPhase = 'closing';
+      if (!reducedMotion) {
+        root.style.willChange = 'clip-path, opacity';
+        const nextAnims: Animation[] = [];
+        const clipAnim = runAnim(root, [{ clipPath: cur.clip }, { clipPath: pillClip }], {
+          duration: 360,
+          easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
+          fill: 'forwards',
+        });
+        const opacityAnim = runAnim(root, [{ opacity: cur.opacity }, { opacity: 0 }], {
+          duration: 140,
+          delay: 280,
+          easing: 'ease-out',
+          fill: 'forwards',
+        });
+        if (clipAnim) nextAnims.push(clipAnim);
+        if (opacityAnim) nextAnims.push(opacityAnim);
+        if (artFly && artFlip) {
+          artFly.style.willChange = 'transform';
+          const artAnim = runAnim(artFly, [{ transform: cur.art }, { transform: artFlip }], {
+            duration: 360,
+            easing: readEasing('--spring-close', 'cubic-bezier(0.32, 0.72, 0, 1)'),
+            fill: 'forwards',
+          });
+          if (artAnim) nextAnims.push(artAnim);
+        }
+        animsRef.current = nextAnims;
+      }
+
+      const timer = setTimeout(() => finishCloseFullScreen(), reducedMotion ? 16 : 430);
+      return () => clearTimeout(timer);
+    }
+  }, [fullScreenPhase, setFullScreenPhase, finishCloseFullScreen]);
+
+  // Scale the player back when a modal opens above it.
+  const wasModalOpenRef = useRef(false);
+  useEffect(() => {
+    if (modalOpen === wasModalOpenRef.current) return;
+    wasModalOpenRef.current = modalOpen;
+    const root = rootRef.current;
+    if (!root || fullScreenPhase !== 'open') return;
+    const transition = modalOpen
+      ? 'transform 0.48s var(--spring-envelope), opacity 0.32s ease-out'
+      : 'transform 0.42s var(--spring-soft), opacity 0.32s ease-out';
+    const transform = modalOpen ? 'translate3d(0, 0, 0) scale(0.92)' : 'translate3d(0, 0, 0) scale(1)';
+    const opacity = modalOpen ? '0.72' : '1';
+    const radius = modalOpen ? '22px' : '0px';
+    root.style.transition = transition;
+    root.style.transform = transform;
+    root.style.opacity = opacity;
+    root.style.borderRadius = radius;
+  }, [modalOpen, fullScreenPhase]);
   const showLyrics = panel === 'lyrics';
   const showQueue = panel === 'queue';
   const togglePanel = (p: 'lyrics' | 'queue') => {
-    picked.current = true;
-    setPanel((on) => (on === p ? null : p));
+    prevPlayerLeftRef.current = !video ? (playerColRef.current?.getBoundingClientRect().left ?? null) : null;
+    setPanel(panel === p ? null : p);
   };
 
-  useEffect(() => {
-    if (video && !picked.current) setPanel(null);
-  }, [video]);
+  // Glide the artwork column horizontally when toggling Lyrics or Up Next.
+  useLayoutEffect(() => {
+    const prevLeft = prevPlayerLeftRef.current;
+    prevPlayerLeftRef.current = null;
+    const el = playerColRef.current;
+    if (prevLeft === null || !el) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const nextLeft = el.getBoundingClientRect().left;
+    const dx = prevLeft - nextLeft;
+    if (Math.abs(dx) < 1) return;
+
+    el.style.willChange = 'transform';
+    el.style.transition = 'none';
+    el.style.transform = `translate3d(${dx.toFixed(2)}px, 0, 0)`;
+    void el.offsetWidth;
+
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    const raf = requestAnimationFrame(() => {
+      el.style.transition = 'transform 0.62s var(--spring-hero)';
+      el.style.transform = 'translate3d(0px, 0px, 0px)';
+      settleTimer = setTimeout(() => {
+        el.style.willChange = 'auto';
+        el.style.transition = '';
+        el.style.transform = '';
+      }, 660);
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      if (settleTimer) clearTimeout(settleTimer);
+    };
+  }, [showLyrics, showQueue]);
 
   const wake = () => {
     setIdle(false);
@@ -188,14 +469,18 @@ export function FullScreenPlayer() {
     };
   }, []);
 
+  const openerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    close.current?.focus({ preventScroll: true });
+    openerRef.current = document.activeElement as HTMLElement | null;
     return () => {
       if (enteredBrowserFullScreen.current && document.fullscreenElement) void document.exitFullscreen();
-      opener?.focus({ preventScroll: true });
+      openerRef.current?.focus({ preventScroll: true });
     };
   }, []);
+  // Focus after the open spring settles so Frame 0 skips focus/accessibility style recalc.
+  useEffect(() => {
+    if (settled) close.current?.focus({ preventScroll: true });
+  }, [settled]);
 
   // A title, artist or album link went somewhere: get out of the way so the page shows.
   useEffect(() => {
@@ -204,8 +489,8 @@ export function FullScreenPlayer() {
 
   // Nothing left to show once the queue ends.
   useEffect(() => {
-    if (!nowPlaying) setFullScreen(false);
-  }, [nowPlaying, setFullScreen]);
+    if (!nowPlaying) finishCloseFullScreen();
+  }, [nowPlaying, finishCloseFullScreen]);
 
   const toggleBrowserFullScreen = () => {
     if (document.fullscreenElement) {
@@ -230,37 +515,50 @@ export function FullScreenPlayer() {
   const hidden = theater && playing && idle ? ' pointer-events-none opacity-0' : '';
   const corner = `${chrome} transition-[background-color,color,opacity] duration-300${hidden}`;
 
+  const isClosing = fullScreenPhase === 'closing';
+
   return (
-    <div
-      // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css (data-full-screen).
-      // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
-      className="fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate animate-enter overflow-hidden text-primary [--art:min(32vw,calc(100dvh-330px),720px)] motion-reduce:[animation-name:fade-in] max-md:[--art:min(84vw,calc(100dvh-330px),420px)]"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Now Playing"
-      data-full-screen
-      data-paused={!playing || undefined}
-      onPointerMove={wake}
-      onPointerDown={wake}
-      onKeyDown={wake}
-      style={theater && playing && idle ? { cursor: 'none' } : undefined}
-    >
-      <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing} />
+    <>
+      {settled && <LyricsPrewarmer />}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-0 z-[calc(var(--z-contextual-menus)-3)] bg-black transition-opacity ${
+          modalOpen ? 'opacity-100 duration-150' : 'opacity-0 delay-350 duration-150'
+        }`}
+      />
+      <div
+        ref={rootRef}
+        // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css (data-full-screen).
+        // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
+        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary [contain:strict] [transform:translate3d(0,0,0)] [--art:min(32vw,calc(100dvh-330px),720px)] max-md:[--art:min(84vw,calc(100dvh-330px),420px)]${isClosing ? ' pointer-events-none' : ''}${theater && playing && idle ? ' cursor-none' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Now Playing"
+        data-full-screen
+        data-paused={!playing || undefined}
+        onPointerMove={wake}
+        onPointerDown={wake}
+        onKeyDown={wake}
+      >
+      <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing} active={settled && !theater} paused={isClosing} />
       {theater && (
-        <div className="absolute inset-0 animate-fade-in bg-black">
+        <div className="pointer-events-none absolute inset-0 animate-fade-in bg-black">
           <VideoSurface fit="contain" className="size-full" />
         </div>
       )}
 
-      <button ref={close} className={`${corner} top-4 left-5`} aria-label="Close" onClick={() => setFullScreen(false)}>
-        <X size={20} />
+      <button ref={close} data-fs-corner className={`${corner} top-4 left-5`} aria-label="Close" onClick={() => setFullScreen(false)}>
+        <ChevronDown size={22} />
       </button>
       {/* The music video's quality, just inside the full-screen button. */}
       {video && (
-        <VideoQuality className={`absolute top-[18px] z-1${hidden}${document.fullscreenEnabled ? ' right-15' : ' right-5'}`} />
+        <div data-fs-corner className={`absolute top-[18px] z-1${hidden}${document.fullscreenEnabled ? ' right-15' : ' right-5'}`}>
+          <VideoQuality />
+        </div>
       )}
       {document.fullscreenEnabled && (
         <button
+          data-fs-corner
           className={`${corner} top-4 right-5`}
           aria-label={browserFullScreen ? 'Exit full screen' : 'Enter full screen'}
           onClick={toggleBrowserFullScreen}
@@ -283,53 +581,69 @@ export function FullScreenPlayer() {
         data-lyrics={column || undefined}
       >
         <section
+          ref={playerColRef}
           className={
             theater ? 'flex w-[min(720px,100%)] min-w-0 flex-col' : `flex w-(--art) min-w-0 flex-col${column ? ' max-md:order-2 max-md:w-full' : ''}`
           }
           aria-label="Player"
         >
-          {/* Shrinks a touch while paused, as Apple's does. Beside a column, a music video plays here at 16:9. */}
-          <div
-            className={`relative w-(--art) rounded-[10px] transition-[scale] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none${
-              video ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
-            }${playing ? '' : ' scale-92'}${column ? ' max-md:hidden' : ''}${theater ? ' hidden' : ''}`}
-          >
-            {nowPlaying.artworkUrl && (
-              <>
-                <img
-                  key={`glow-${nowPlaying.artworkUrl}`}
-                  // The radiosity glow: a small copy, blurred and saturated, behind the artwork.
-                  className={`${artworkLayer} -z-1 translate-y-2 scale-96 blur-[20px] saturate-200 data-loaded:opacity-40`}
-                  src={sizedArtwork(nowPlaying.artworkUrl, 60)}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  decoding="async"
-                  onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
-                />
-                <img
-                  key={nowPlaying.artworkUrl}
-                  className={`${artworkLayer} bg-[#ffffff12] shadow-[0_4px_10px_#0000001a] data-loaded:opacity-100`}
-                  src={sizedArtwork(nowPlaying.artworkUrl, 600)}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  decoding="async"
-                  onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
-                />
-              </>
-            )}
-            {/* Apple's motion artwork, over the cover once it's playing. */}
-            {motion && (
-              <MotionArtwork
-                key={motion.url}
-                motion={motion}
-                className="absolute inset-0 size-full rounded-[inherit] object-cover opacity-0 transition-opacity duration-600 ease-in data-ready:opacity-100"
-                playing={playing}
-              />
-            )}
-            {video && !theater && <VideoSurface className="absolute inset-0" />}
+          <div ref={artSlotRef} className={`w-(--art)${column ? ' max-md:hidden' : ''}${theater ? ' hidden' : ''}`}>
+            <div ref={artFlyRef} className="origin-center">
+              {/* Shrinks a touch while paused, as Apple's does. Beside a column, a music video plays here at 16:9. */}
+              <div
+                className={`relative w-(--art) rounded-[10px] shadow-[0_8px_32px_#00000040] transition-[scale] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none${
+                  video ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
+                }${playing ? '' : ' scale-92'}`}
+              >
+                {nowPlaying.artworkUrl && (
+                  <>
+                    {blurReady && !isClosing && !video && (
+                      <img
+                        key={`glow-${nowPlaying.artworkUrl}`}
+                        className={`${artworkLayer} -z-1 translate-y-2 scale-96 blur-[20px] saturate-200 data-loaded:opacity-40`}
+                        src={sizedArtwork(nowPlaying.artworkUrl, 60)}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        decoding="async"
+                        onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
+                      />
+                    )}
+                    {/* Cached 34px thumbnail as base layer until the 600px cover decodes. */}
+                    <img
+                      src={sizedArtwork(nowPlaying.artworkUrl, 34)}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 size-full rounded-[inherit] object-cover"
+                    />
+                    <img
+                      key={nowPlaying.artworkUrl}
+                      ref={(img) => {
+                        if (img && img.complete && img.naturalWidth > 0) img.setAttribute('data-loaded', '');
+                      }}
+                      className={`${artworkLayer} data-loaded:opacity-100`}
+                      src={sizedArtwork(nowPlaying.artworkUrl, 600)}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      decoding="async"
+                      onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
+                    />
+                  </>
+                )}
+                {blurReady && !isClosing && !video && (
+                  <DeferredMotionArtwork
+                    title={nowPlaying.title}
+                    artist={nowPlaying.artist}
+                    album={track?.album?.name}
+                    playing={playing}
+                  />
+                )}
+                {video && !theater && <VideoSurface className="absolute inset-0" />}
+              </div>
+            </div>
           </div>
 
-          <div className={`flex items-center gap-3${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
+          <div data-fs-controls className="will-change-[transform,opacity]">
+            <div className={`flex items-center gap-3${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
             {/* As the mini player's: the title opens the album, each credited name its artist. */}
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex min-w-0 items-center">
@@ -367,23 +681,35 @@ export function FullScreenPlayer() {
                 track={track}
                 className="grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary hover:bg-quaternary"
                 placement="above-end"
+                hideQueue
               />
             )}
           </div>
 
-          <Scrubber />
-          <Transport />
+            <div className="mt-3.5">
+              <Scrubber paused={isClosing} />
+            </div>
+            <div className="mx-auto mt-[clamp(8px,1.6vh,16px)] w-[min(100%,315px)]">
+              <Transport />
+            </div>
+          </div>
         </section>
 
         {showLyrics && (
-          <section className="flex min-h-0 animate-fade-in self-stretch" aria-label="Lyrics">
-            <LyricsPanel variant="full" />
+          <section
+            data-fs-column
+            className="flex min-h-0 self-stretch [contain:layout_style]"
+            aria-label="Lyrics"
+          >
+            {/* Mount unblurred lyrics right after the expand finishes, then enable line blur. */}
+            {settled && <LyricsPanel variant="full" deferMs={0} paused={isClosing} noBlur={!blurReady || isClosing} />}
           </section>
         )}
         {showQueue && (
           // Up Next in the right-hand column: the side panel's list, laid out as a column.
           <section
-            className="flex min-h-0 animate-fade-in flex-col self-stretch [mask-image:linear-gradient(180deg,#000_calc(100%-80px),transparent)]"
+            data-fs-column
+            className={`flex min-h-0 flex-col self-stretch [contain:layout_style] [mask-image:linear-gradient(180deg,#000_calc(100%-80px),transparent)]${fullScreenPhase === 'open' ? ' animate-column-in' : ''}`}
             aria-label="Up Next"
           >
             <UpNext />
@@ -392,6 +718,7 @@ export function FullScreenPlayer() {
       </div>
 
       <button
+        data-fs-corner
         className={`${corner} bottom-5 left-5 aria-pressed:text-primary`}
         aria-label="Lyrics"
         aria-pressed={showLyrics}
@@ -399,25 +726,29 @@ export function FullScreenPlayer() {
       >
         {showLyrics ? <LyricsActiveIcon size={18} /> : <LyricsIcon size={18} />}
       </button>
-      {/* Up Next, with the speaker beside it: the level slides in over Up Next, as it does in the pill. */}
+      {/* Volume on the left (slider opens to its left), Up Next on the right. */}
       <div
-        className={`group/actions absolute right-5 bottom-5 z-1 flex items-center [--volume-gap:36px] transition-opacity duration-300${hidden}`}
+        data-fs-corner
+        className={`group/actions absolute right-5 bottom-5 z-1 flex items-center gap-1 [--volume-gap:36px] transition-opacity duration-300${hidden}`}
         data-volume-open={volumeOpen || undefined}
         onPointerLeave={() => setVolumeOpen(false)}
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setVolumeOpen(false);
         }}
       >
+        <div className="relative">
+          <VolumeControl open={volumeOpen} onOpen={() => setVolumeOpen(true)} className={chromeButton} iconSize={18} />
+        </div>
         <button
-          className={`${chromeButton} ${fadeForVolume} aria-pressed:text-primary`}
+          className={`${chromeButton} aria-pressed:text-primary`}
           aria-label="Up Next"
           aria-pressed={showQueue}
           onClick={() => togglePanel('queue')}
         >
           <UpNextIcon size={18} />
         </button>
-        <VolumeControl open={volumeOpen} onOpen={() => setVolumeOpen(true)} className={chromeButton} iconSize={18} />
       </div>
-    </div>
+      </div>
+    </>
   );
 }

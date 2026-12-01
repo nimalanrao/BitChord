@@ -135,6 +135,90 @@ function saveSettings(state: Settings) {
   );
 }
 
+// ---- Last played session, remembered across page refreshes ---------------------------
+
+const SESSION_KEY = 'bitchord:last-session';
+const MAX_SAVED_QUEUE = 50;
+
+interface SavedSession {
+  queue: QueueEntry[];
+  index: number;
+  nowPlaying: NowPlaying;
+  positionSec: number;
+}
+
+function loadSession(): SavedSession | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedSession>;
+    if (
+      !Array.isArray(parsed.queue) ||
+      !parsed.queue.length ||
+      typeof parsed.index !== 'number' ||
+      parsed.index < 0 ||
+      parsed.index >= parsed.queue.length ||
+      !parsed.nowPlaying?.videoId
+    ) {
+      return null;
+    }
+    const positionSec =
+      typeof parsed.positionSec === 'number' && Number.isFinite(parsed.positionSec) && parsed.positionSec >= 0
+        ? parsed.positionSec
+        : 0;
+    return {
+      queue: parsed.queue,
+      index: parsed.index,
+      nowPlaying: { ...parsed.nowPlaying, streamInfo: null, stream: null },
+      positionSec,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const restoredSession = loadSession();
+/** Saved playhead (seconds) for the restored track before the audio deck loads on first play. */
+let restoredPositionSec = restoredSession?.positionSec ?? 0;
+let lastSessionSave = 0;
+
+function saveSession(forcePositionSec?: number) {
+  try {
+    const { queue, index, nowPlaying } = usePlayer.getState();
+    if (!nowPlaying || index < 0 || !queue[index]) {
+      localStorage.removeItem(SESSION_KEY);
+      return;
+    }
+    let savedQueue = queue;
+    let savedIndex = index;
+    if (queue.length > MAX_SAVED_QUEUE) {
+      const start = Math.max(0, Math.min(index - 10, queue.length - MAX_SAVED_QUEUE));
+      savedQueue = queue.slice(start, start + MAX_SAVED_QUEUE);
+      savedIndex = index - start;
+    }
+    const audio = getAudio();
+    const head = getPlayhead();
+    const rawPos = forcePositionSec ?? head?.sec ?? audio?.currentTime ?? restoredPositionSec;
+    const duration = audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : nowPlaying.durationSec;
+    const positionSec = Number.isFinite(rawPos) && rawPos >= 0 ? (duration > 0 ? Math.min(rawPos, duration) : rawPos) : 0;
+    const payload: SavedSession = {
+      queue: savedQueue,
+      index: savedIndex,
+      nowPlaying: {
+        ...nowPlaying,
+        durationSec: duration,
+        streamInfo: null,
+        stream: null,
+      },
+      positionSec,
+    };
+    localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+    lastSessionSave = Date.now();
+  } catch {
+    // Storage unavailable or quota exceeded: ignore quietly.
+  }
+}
+
 // ---- Decks: two engines, so a crossfade can play the next track under this one ------------
 
 interface Deck {
@@ -166,7 +250,8 @@ export function getPlayhead(): { sec: number; paused: boolean } | null {
     const sec = graph.dj.mixPlayhead(nowPlaying.videoId);
     if (sec !== null) return { sec, paused: false };
   }
-  return audio ? { sec: audio.currentTime, paused: audio.paused } : null;
+  if (audio) return { sec: audio.currentTime, paused: audio.paused };
+  return nowPlaying ? { sec: restoredPositionSec, paused: true } : null;
 }
 
 /** The running Automix blend's beat (phase 0 on the beat), for the seek bar's pulse; null between blends. */
@@ -419,10 +504,10 @@ let canonical: Map<string, number> | null = null;
 
 export const usePlayer = create<PlayerState>()((set, get) => ({
   ...loadSettings(),
-  queue: [],
-  index: -1,
-  nowPlaying: null,
-  status: 'idle',
+  queue: restoredSession?.queue ?? [],
+  index: restoredSession?.index ?? -1,
+  nowPlaying: restoredSession?.nowPlaying ?? null,
+  status: restoredSession ? 'paused' : 'idle',
   error: null,
   deck: 0,
   automixState: null,
@@ -521,7 +606,8 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   previous() {
     const { index, queue, repeat } = get();
     const audio = getAudio();
-    if (audio && audio.currentTime > BACK_RESTARTS_AFTER_SEC) return get().seek(0);
+    const currentSec = audio ? audio.currentTime : restoredPositionSec;
+    if (currentSec > BACK_RESTARTS_AFTER_SEC) return get().seek(0);
     if (index > 0) void startAt(index - 1);
     else if (repeat === 'all' && queue.length > 1) void startAt(queue.length - 1);
     else return get().seek(0);
@@ -540,8 +626,8 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     // A listener in a party the host has locked: the press moves this device alone.
     if (partyHooks?.onLockedTransport(resuming)) return;
     if (!audio || status === 'error') {
-      // A stopped or failed track starts again from where it was.
-      void startAt(index, { startSec: audio?.currentTime ?? 0 });
+      // A stopped, restored, or failed track starts again from where it was.
+      void startAt(index, { startSec: audio?.currentTime ?? restoredPositionSec });
     } else if (audio.paused) {
       // In a party, a resume waits for the instant the server schedules for everyone.
       if (!partyHooks?.shouldDeferPlay()) void audio.play().catch((e: unknown) => trackLog.w(`play() refused: ${String(e)}`));
@@ -554,10 +640,19 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
 
   seek(seconds) {
     const audio = getAudio();
-    if (!audio) return;
+    if (!audio) {
+      const { nowPlaying } = get();
+      if (!nowPlaying) return;
+      restoredPositionSec = Math.max(0, Math.min(seconds, nowPlaying.durationSec || seconds));
+      set((s) => ({ deck: s.deck + 1 }));
+      saveSession(restoredPositionSec);
+      intent();
+      return;
+    }
     cancelCrossfade();
     audio.currentTime = Math.max(0, Math.min(seconds, audio.duration || seconds));
     updatePositionState();
+    saveSession(audio.currentTime);
     intent();
   },
 
@@ -638,6 +733,26 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   },
 }));
 
+// Persist track & queue changes immediately, and flush the exact playhead on refresh/close.
+usePlayer.subscribe((state, prev) => {
+  if (
+    state.nowPlaying?.videoId !== prev.nowPlaying?.videoId ||
+    state.nowPlaying?.durationSec !== prev.nowPlaying?.durationSec ||
+    state.index !== prev.index ||
+    state.queue !== prev.queue
+  ) {
+    saveSession();
+  }
+});
+
+if (typeof window !== 'undefined') {
+  const flushSession = () => {
+    if (usePlayer.getState().nowPlaying) saveSession();
+  };
+  window.addEventListener('pagehide', flushSession);
+  window.addEventListener('beforeunload', flushSession);
+}
+
 // For browser-driven tests, next to __bcAudio.
 if (import.meta.env.DEV) {
   Object.assign(window, {
@@ -684,7 +799,12 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
     return;
   }
 
-  usePlayer.setState({ index: at, nowPlaying: hintOf(entry.track), status: 'loading', error: null });
+  restoredPositionSec = startSec;
+  const hint = hintOf(entry.track);
+  if (!hint.durationSec && state.nowPlaying?.videoId === entry.track.videoId && state.nowPlaying.durationSec > 0) {
+    hint.durationSec = state.nowPlaying.durationSec;
+  }
+  usePlayer.setState({ index: at, nowPlaying: hint, status: 'loading', error: null });
   updateMediaSession(usePlayer.getState().nowPlaying);
   try {
     const all = await getDecks();
@@ -694,6 +814,7 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
     applyVolumes();
     const track = await deck.engine.load(entry.track.videoId, { startSec, autoplay });
     if (token !== loadToken) return;
+    restoredPositionSec = 0;
     applyTrack(track, entry.track);
     if (!autoplay) usePlayer.setState({ status: 'paused' });
     afterTrackStarted();
@@ -1000,7 +1121,10 @@ function bindElement(deck: Deck, n: number) {
   };
   element.addEventListener('playing', () => set('playing'));
   element.addEventListener('pause', () => {
-    if (!element.ended) set('paused');
+    if (!element.ended) {
+      set('paused');
+      if (inFront()) saveSession();
+    }
   });
   element.addEventListener('waiting', () => set('buffering'));
   element.addEventListener('ended', () => {
@@ -1020,10 +1144,14 @@ function bindElement(deck: Deck, n: number) {
     if (!inFront()) return;
     maybeCrossfade();
     ensureAutoplay();
+    if (Date.now() - lastSessionSave >= 5000) saveSession();
   });
   for (const event of ['durationchange', 'ratechange', 'seeked'] as const) {
     element.addEventListener(event, () => {
-      if (inFront()) updatePositionState();
+      if (inFront()) {
+        updatePositionState();
+        if (event === 'seeked' || event === 'durationchange') saveSession();
+      }
     });
   }
   element.addEventListener('play', () => {

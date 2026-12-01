@@ -121,6 +121,7 @@ export function Lcd() {
     >
       {/* As Apple's: the artwork opens the full-screen player, with an expand glyph on hover. */}
       <button
+        data-pill-artwork
         // A music video plays here in small, at 16:9.
         className={`group/art relative block h-[34px] overflow-hidden rounded-[6px] bg-joe p-0 transition-[filter,opacity] ${video ? 'w-[60px] bg-black' : 'w-[34px]'}`}
         aria-label="Open full screen player"
@@ -187,7 +188,9 @@ const time =
  * shows the times; pressing or dragging on the line seeks.
  */
 function Progress() {
-  const { bar, elapsed, remaining, dragging, handlers } = useScrubber();
+  // Pause the miniplayer's rAF scrubber while the full-screen player is open; resume as soon as it starts closing.
+  const fullScreenOpen = useUi((s) => s.fullScreenPhase === 'open');
+  const { bar, elapsed, remaining, dragging, handlers } = useScrubber(fullScreenOpen);
   return (
     // The hit area: taller than the 2px line it carries.
     <div
@@ -203,7 +206,7 @@ function Progress() {
         aria-hidden="true"
       >
         <MixWindowHighlight />
-        <div ref={bar} className="relative size-full origin-left scale-x-(--progress) bg-secondary [--progress:0]" />
+        <div ref={bar} className="relative size-full origin-left [transform:scaleX(0)] bg-secondary" />
       </div>
     </div>
   );
