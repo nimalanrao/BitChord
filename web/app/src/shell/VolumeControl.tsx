@@ -13,10 +13,15 @@ import { nextVolumeFromWheel } from './wheelVolume';
  * The level slides in from the row's right edge, clearing the speaker: set
  * `--volume-gap` on the row where the speaker is a different size.
  */
+// Full-height hover bridge spanning from the speaker across --volume-gap and the slider,
+// so moving from the speaker button onto the bar never crosses a dead gap and triggers pointerleave.
+const sliderWrap =
+  'pointer-events-none absolute top-1/2 right-0 -mt-[18px] flex h-9 items-center pr-[var(--volume-gap,33px)] pl-2 data-open:pointer-events-auto';
+
 const slider = [
-  'absolute top-1/2 right-[var(--volume-gap,33px)] mx-0 mb-0 -mt-2 block h-4 w-24 cursor-pointer appearance-none bg-transparent',
-  'pointer-events-none translate-x-2 opacity-0 transition-[opacity,translate]',
-  'data-open:pointer-events-auto data-open:translate-none data-open:opacity-100',
+  'm-0 block h-4 w-24 cursor-pointer appearance-none bg-transparent',
+  'translate-x-2 opacity-0 transition-[opacity,translate]',
+  'data-open:translate-none data-open:opacity-100',
   '[&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:rounded-[2px] [&::-webkit-slider-runnable-track]:bg-[linear-gradient(to_right,var(--systemPrimary)_var(--fill),var(--systemQuaternary)_var(--fill))]',
   '[&::-moz-range-track]:h-1 [&::-moz-range-track]:rounded-[2px] [&::-moz-range-track]:bg-[linear-gradient(to_right,var(--systemPrimary)_var(--fill),var(--systemQuaternary)_var(--fill))]',
   '[&::-webkit-slider-thumb]:-mt-1 [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_0_2px_#0006]',
@@ -75,21 +80,23 @@ export function VolumeControl({ open, onOpen, className, iconSize = 20 }: Volume
   const wheelRef = useVolumeWheel(onOpen);
   return (
     <span ref={wheelRef}>
-      <input
-        className={slider}
-        data-open={open || undefined}
-        type="range"
-        min={0}
-        max={1}
-        step={0.01}
-        value={level}
-        aria-label="Volume"
-        tabIndex={open ? 0 : -1}
-        style={{ '--fill': `${level * 100}%` } as React.CSSProperties}
-        onChange={(e) => setVolume(Number(e.currentTarget.value))}
-      />
+      <div className={sliderWrap} data-open={open || undefined}>
+        <input
+          className={slider}
+          data-open={open || undefined}
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={level}
+          aria-label="Volume"
+          tabIndex={open ? 0 : -1}
+          style={{ '--fill': `${level * 100}%` } as React.CSSProperties}
+          onChange={(e) => setVolume(Number(e.currentTarget.value))}
+        />
+      </div>
       <button
-        className={className}
+        className={`relative z-1 ${className}`}
         aria-label={muted ? 'Unmute' : 'Mute'}
         aria-pressed={muted}
         onClick={toggleMute}
