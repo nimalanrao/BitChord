@@ -26,7 +26,11 @@ function requirePartyServer(mode: string): void {
 
 export default defineConfig(({ command, mode }) => {
   if (command === 'build') requirePartyServer(mode);
+  const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_');
+  const rawBase = (process.env.VITE_BASE_PATH || env.VITE_BASE_PATH || '/').trim();
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   return {
+    base,
     plugins: [react(), tailwindcss()],
     define: {
       DEV_EXTENSION_ID: JSON.stringify(devExtensionId()),
