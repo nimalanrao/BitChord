@@ -87,13 +87,23 @@ function Transport() {
   const shuffle = usePlayer((s) => s.shuffle);
   const repeat = usePlayer((s) => s.repeat);
   const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
+  const [shufflePulse, setShufflePulse] = useState(0);
   const [prevPulse, setPrevPulse] = useState(0);
   const [nextPulse, setNextPulse] = useState(0);
+  const [repeatPulse, setRepeatPulse] = useState(0);
 
   return (
     <div className="flex h-13 w-full items-center justify-between">
-      <button className={toggle} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
-        <ShuffleIcon size={30} />
+      <button
+        className={toggle}
+        aria-label="Shuffle"
+        aria-pressed={shuffle}
+        onClick={() => {
+          setShufflePulse((n) => n + 1);
+          toggleShuffle();
+        }}
+      >
+        <ShuffleIcon size={30} pulse={shufflePulse} />
       </button>
       <button
         className={skip}
@@ -124,9 +134,12 @@ function Transport() {
         className={toggle}
         aria-label={repeat === 'one' ? 'Repeat one' : repeat === 'all' ? 'Repeat all' : 'Repeat'}
         aria-pressed={repeat !== 'off'}
-        onClick={cycleRepeat}
+        onClick={() => {
+          setRepeatPulse((n) => n + 1);
+          cycleRepeat();
+        }}
       >
-        {repeat === 'one' ? <RepeatOneIcon size={30} /> : <RepeatIcon size={30} />}
+        {repeat === 'one' ? <RepeatOneIcon size={30} pulse={repeatPulse} /> : <RepeatIcon size={30} pulse={repeatPulse} />}
       </button>
     </div>
   );

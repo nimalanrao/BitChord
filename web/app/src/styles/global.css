@@ -50,6 +50,10 @@
   --animate-skip-in: skip-in 0.38s var(--spring-soft) both;
   --animate-skip-mid: skip-mid 0.38s var(--spring-soft) both;
   --animate-skip-out: skip-out 0.38s var(--spring-soft) both;
+  --animate-shuffle-a: shuffle-arrow 0.42s var(--spring-soft) both;
+  --animate-shuffle-b: shuffle-arrow 0.42s var(--spring-soft) 0.055s both;
+  --animate-repeat-spin: repeat-spin 0.46s var(--spring-soft) both;
+  --animate-repeat-one: repeat-one 0.44s var(--spring-hero) both;
 
   @keyframes menu-in {
     from {
@@ -144,6 +148,36 @@
     to {
       transform: translate(28.5px, 14px) scale(0.01);
       opacity: 0;
+    }
+  }
+  @keyframes shuffle-arrow {
+    0% {
+      transform: translate(0, 0) scaleY(-1);
+    }
+    45% {
+      transform: translate(2.6px, 0) scaleY(0.22);
+    }
+    100% {
+      transform: translate(0, 0) scaleY(1);
+    }
+  }
+  @keyframes repeat-spin {
+    from {
+      transform: rotate(-180deg);
+    }
+    to {
+      transform: rotate(0deg);
+    }
+  }
+  @keyframes repeat-one {
+    0%,
+    32% {
+      transform: scale(0.1);
+      opacity: 0;
+    }
+    100% {
+      transform: scale(1);
+      opacity: 1;
     }
   }
   @keyframes pill-catch {

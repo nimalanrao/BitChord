@@ -23,7 +23,7 @@ import { fadeForVolume, VolumeControl } from './VolumeControl';
 
 const control = 'grid place-items-center rounded-[6px] disabled:opacity-40';
 // Shuffle and repeat: secondary, and the key colour when on, as Apple's toggles.
-const toggle = `${control} size-7 text-secondary aria-pressed:text-key`;
+const toggle = `${control} size-7 text-secondary transition-transform duration-100 enabled:active:scale-90 aria-pressed:text-key`;
 const transport = `${control} size-7 text-primary transition-transform duration-100 enabled:active:scale-90`;
 const action = 'grid h-7 w-6 place-items-center rounded-[4px] text-primary aria-pressed:text-key';
 // The actions the volume level slides in over: they fade out while it's open.
@@ -53,8 +53,10 @@ export function PlayerBar() {
   const [hidden, setHidden] = useState(false);
   const [contentHidden, setContentHidden] = useState(false);
   const [pressed, setPressed] = useState(false);
+  const [shufflePulse, setShufflePulse] = useState(0);
   const [prevPulse, setPrevPulse] = useState(0);
   const [nextPulse, setNextPulse] = useState(0);
+  const [repeatPulse, setRepeatPulse] = useState(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revealRafRef = useRef<number>(0);
 
@@ -158,8 +160,16 @@ export function PlayerBar() {
             }}
           >
         <div data-pill-transport className="mr-2 flex items-center justify-between">
-          <button className={toggle} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
-            <ShuffleIcon size={28} />
+          <button
+            className={toggle}
+            aria-label="Shuffle"
+            aria-pressed={shuffle}
+            onClick={() => {
+              setShufflePulse((n) => n + 1);
+              toggleShuffle();
+            }}
+          >
+            <ShuffleIcon size={28} pulse={shufflePulse} />
           </button>
           <div className="flex items-center gap-1.5">
             <button
@@ -192,9 +202,12 @@ export function PlayerBar() {
             className={toggle}
             aria-label={repeat === 'one' ? 'Repeat one' : repeat === 'all' ? 'Repeat all' : 'Repeat'}
             aria-pressed={repeat !== 'off'}
-            onClick={cycleRepeat}
+            onClick={() => {
+              setRepeatPulse((n) => n + 1);
+              cycleRepeat();
+            }}
           >
-            {repeat === 'one' ? <RepeatOneIcon size={28} /> : <RepeatIcon size={28} />}
+            {repeat === 'one' ? <RepeatOneIcon size={28} pulse={repeatPulse} /> : <RepeatIcon size={28} pulse={repeatPulse} />}
           </button>
         </div>
 
