@@ -28,9 +28,6 @@ interface UiState {
   /** Appearance: follows the OS ('system'), or forced 'light' / 'dark'. */
   theme: ThemePreference;
   setTheme: (theme: ThemePreference) => void;
-  /** WebGL liquid glass shader on the floating miniplayer pill (off = CSS frosted glass). */
-  liquidGlass: boolean;
-  setLiquidGlass: (enabled: boolean) => void;
   /** Open modals that push the underlying surface back. */
   modalDepth: number;
   pushModalDepth: () => void;
@@ -40,12 +37,6 @@ interface UiState {
 const BANNER_KEY = 'bitchord:install-banner-dismissed';
 const THEME_KEY = 'bitchord:theme';
 const FS_PANEL_KEY = 'bitchord:fs-panel';
-const LIQUID_GLASS_KEY = 'bitchord:liquid-glass';
-
-function readInitialLiquidGlass(): boolean {
-  const saved = localStorage.getItem(LIQUID_GLASS_KEY);
-  return saved === null ? true : saved === '1';
-}
 
 function readInitialFsPanel(): FullScreenPanel {
   const saved = localStorage.getItem(FS_PANEL_KEY);
@@ -114,11 +105,6 @@ export const useUi = create<UiState>()((set) => ({
     localStorage.setItem(THEME_KEY, theme);
     applyTheme(theme, true);
     set({ theme });
-  },
-  liquidGlass: readInitialLiquidGlass(),
-  setLiquidGlass: (liquidGlass) => {
-    localStorage.setItem(LIQUID_GLASS_KEY, liquidGlass ? '1' : '0');
-    set({ liquidGlass });
   },
   modalDepth: 0,
   pushModalDepth: () => set((s) => ({ modalDepth: s.modalDepth + 1 })),
