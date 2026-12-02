@@ -41,40 +41,40 @@ export const SHADOW_PAD = 20;
 const BLUR_ITERATIONS = 4;
 
 export const LIQUID_GLASS_DARK: Omit<LiquidGlassConfig, 'cornerRadius'> = {
-  blurAmount: 0.34,
-  refraction: 0.78,
-  chromAberration: 0.28,
-  edgeHighlight: 0.24,
-  specular: 0.38,
-  fresnel: 0.85,
+  blurAmount: 0.28,
+  refraction: 0.72,
+  chromAberration: 0.22,
+  edgeHighlight: 0.14,
+  specular: 0.0,
+  fresnel: 0.65,
   distortion: 0.0,
-  zRadius: 24,
+  zRadius: 20,
   opacity: 1.0,
-  saturation: 0.28,
-  tintStrength: 0.08,
-  brightness: -0.22,
-  shadowOpacity: 0.38,
-  shadowSpread: 16,
-  shadowOffsetY: 4,
+  saturation: 0.25,
+  tintStrength: 0.06,
+  brightness: -0.2,
+  shadowOpacity: 0.36,
+  shadowSpread: 14,
+  shadowOffsetY: 3,
   bevelMode: 0,
 };
 
 export const LIQUID_GLASS_LIGHT: Omit<LiquidGlassConfig, 'cornerRadius'> = {
-  blurAmount: 0.34,
-  refraction: 0.78,
-  chromAberration: 0.26,
-  edgeHighlight: 0.32,
-  specular: 0.45,
-  fresnel: 0.9,
+  blurAmount: 0.28,
+  refraction: 0.72,
+  chromAberration: 0.2,
+  edgeHighlight: 0.2,
+  specular: 0.0,
+  fresnel: 0.7,
   distortion: 0.0,
-  zRadius: 24,
+  zRadius: 20,
   opacity: 1.0,
-  saturation: 0.22,
-  tintStrength: 0.12,
+  saturation: 0.2,
+  tintStrength: 0.08,
   brightness: 0.08,
-  shadowOpacity: 0.22,
-  shadowSpread: 16,
-  shadowOffsetY: 4,
+  shadowOpacity: 0.2,
+  shadowSpread: 14,
+  shadowOffsetY: 3,
   bevelMode: 0,
 };
 
@@ -432,22 +432,7 @@ export function capturePillBackdrop(
     return;
   }
 
-  // 2. Subtle tinted shelf / card surfaces intersecting the pill (visible on text-heavy pages).
-  const dark = document.documentElement.dataset.theme === 'dark';
-  const surfaces = main.querySelectorAll<HTMLElement>('section, [data-track-row]');
-  ctx.fillStyle = dark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)';
-  for (let i = 0; i < surfaces.length; i++) {
-    const el = surfaces[i]!;
-    const r = el.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) continue;
-    if (r.bottom < originY || r.top > bottom || r.right < originX || r.left > right) continue;
-    if (el.tagName === 'SECTION' && r.height > 260) continue;
-    ctx.beginPath();
-    ctx.roundRect(r.left - originX, r.top - originY, r.width, r.height, 8);
-    ctx.fill();
-  }
-
-  // 3. Draw every intersecting <img> inside #scrollable-page with CORS safety.
+  // 2. Draw every intersecting <img> inside #scrollable-page with CORS safety.
   const imgs = main.getElementsByTagName('img');
   for (let i = 0; i < imgs.length; i++) {
     const img = imgs[i]!;
