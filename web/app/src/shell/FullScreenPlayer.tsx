@@ -772,9 +772,7 @@ export function FullScreenPlayer() {
             togglePanel('lyrics');
           }}
         >
-          <span key={lyricsPulse} className={lyricsPulse > 0 ? 'inline-flex animate-lyrics-pop motion-reduce:animate-none' : 'inline-flex'}>
-            {showLyrics ? <LyricsActiveIcon size={18} /> : <LyricsIcon size={18} />}
-          </span>
+          {showLyrics ? <LyricsActiveIcon size={18} pulse={lyricsPulse} /> : <LyricsIcon size={18} pulse={lyricsPulse} />}
         </button>
         <button
           className={`${chromeButton} aria-pressed:text-primary`}
@@ -785,9 +783,7 @@ export function FullScreenPlayer() {
             togglePanel('queue');
           }}
         >
-          <span key={queuePulse} className={queuePulse > 0 ? 'inline-flex animate-queue-pop motion-reduce:animate-none' : 'inline-flex'}>
-            <UpNextIcon size={18} />
-          </span>
+          <UpNextIcon size={18} pulse={queuePulse} />
         </button>
       </div>
       </div>

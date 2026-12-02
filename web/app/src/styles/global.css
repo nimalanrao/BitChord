@@ -58,8 +58,11 @@
   --animate-repeat-one: repeat-one 0.44s var(--spring-hero) both;
   --animate-star-pop: star-pop 0.48s var(--spring-hero) both;
   --animate-star-unpop: star-unpop 0.3s var(--spring-soft) both;
-  --animate-lyrics-pop: lyrics-pop 0.42s var(--spring-hero) both;
-  --animate-queue-pop: queue-pop 0.38s var(--spring-soft) both;
+  --animate-lyrics-quote-1: lyrics-quote 0.34s ease-out both;
+  --animate-lyrics-quote-2: lyrics-quote 0.34s ease-out 0.11s both;
+  --animate-queue-row-1: queue-row 0.44s var(--spring-soft) both;
+  --animate-queue-row-2: queue-row 0.44s var(--spring-soft) 0.06s both;
+  --animate-queue-row-3: queue-row 0.44s var(--spring-soft) 0.12s both;
 
   @keyframes menu-in {
     from {
@@ -218,26 +221,26 @@
       transform: rotate(0deg);
     }
   }
-  @keyframes lyrics-pop {
-    0% {
-      transform: scale(0.72) translateY(2px) rotate(-10deg);
+  @keyframes lyrics-quote {
+    from {
+      opacity: 0;
     }
-    48% {
-      transform: scale(1.16) translateY(-1.5px) rotate(5deg);
-    }
-    100% {
-      transform: scale(1) translateY(0) rotate(0deg);
+    to {
+      opacity: 1;
     }
   }
-  @keyframes queue-pop {
+  @keyframes queue-row {
     0% {
-      transform: scale(0.8) translateY(2px);
+      transform: translateY(2.2px) rotate(-3deg);
     }
-    48% {
-      transform: scale(1.14) translateY(-1.5px);
+    40% {
+      transform: translateY(-1.8px) rotate(2.5deg);
+    }
+    72% {
+      transform: translateY(0.5px) rotate(-1deg);
     }
     100% {
-      transform: scale(1) translateY(0);
+      transform: translateY(0) rotate(0deg);
     }
   }
   @keyframes pill-catch {
