@@ -308,11 +308,12 @@ void main() {
 // Bounded CORS-safe image cache (prevents WebGL canvas tainting)
 // ──────────────────────────────────────────────
 
-type CorsEntry = HTMLImageElement | 'loading' | 'failed';
+type CorsImage = HTMLImageElement | ImageBitmap;
+type CorsEntry = CorsImage | 'loading' | 'failed';
 const corsImageCache = new Map<string, CorsEntry>();
 const MAX_CORS_CACHE = 48;
 
-function getCorsSafeImage(img: HTMLImageElement, onReady: () => void): HTMLImageElement | null {
+function getCorsSafeImage(img: HTMLImageElement, onReady: () => void): CorsImage | null {
   if (!img.complete || img.naturalWidth === 0) return null;
   const src = img.currentSrc || img.src;
   if (!src) return null;
@@ -333,37 +334,45 @@ function getCorsSafeImage(img: HTMLImageElement, onReady: () => void): HTMLImage
 
   if (corsImageCache.size >= MAX_CORS_CACHE) {
     const oldest = corsImageCache.keys().next().value;
-    if (oldest !== undefined) corsImageCache.delete(oldest);
+    if (oldest !== undefined) {
+      const evicted = corsImageCache.get(oldest);
+      if (evicted instanceof ImageBitmap) evicted.close();
+      corsImageCache.delete(oldest);
+    }
   }
   corsImageCache.set(src, 'loading');
 
-  const clone = new Image();
-  clone.crossOrigin = 'anonymous';
-  clone.referrerPolicy = 'no-referrer';
-  clone.decoding = 'async';
-  clone.onload = () => {
-    corsImageCache.set(src, clone);
-    onReady();
-  };
-  clone.onerror = () => {
-    corsImageCache.set(src, 'failed');
-  };
-  clone.src = src;
+  // Use `cache: 'reload'` so Chrome doesn't reuse the non-CORS cached entry from the <img> tag
+  // and reject it with a CORS error without modifying signed CDN URLs.
+  fetch(src, { mode: 'cors', cache: 'reload', referrerPolicy: 'no-referrer' })
+    .then((res) => {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.blob();
+    })
+    .then((blob) => createImageBitmap(blob))
+    .then((bitmap) => {
+      corsImageCache.set(src, bitmap);
+      onReady();
+    })
+    .catch(() => {
+      corsImageCache.set(src, 'failed');
+    });
+
   return null;
 }
 
 /** Draws an image with CSS `object-fit: cover` and rounded-rect clipping. */
 function drawCoverRounded(
   ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
+  img: CorsImage,
   dx: number,
   dy: number,
   dw: number,
   dh: number,
   radius: number,
 ): void {
-  const nw = img.naturalWidth;
-  const nh = img.naturalHeight;
+  const nw = img instanceof ImageBitmap ? img.width : img.naturalWidth;
+  const nh = img instanceof ImageBitmap ? img.height : img.naturalHeight;
   if (nw <= 0 || nh <= 0 || dw <= 0 || dh <= 0) return;
 
   const srcAspect = nw / nh;
