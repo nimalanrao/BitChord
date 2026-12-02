@@ -712,6 +712,7 @@ export function FullScreenPlayer() {
                 className="grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary hover:bg-quaternary"
                 placement="above-end"
                 hideQueue
+                hideFavorite
               />
             )}
           </div>

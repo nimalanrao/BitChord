@@ -56,6 +56,8 @@
   --animate-shuffle-head-b: shuffle-head 0.32s var(--spring-soft) 0.17s both;
   --animate-repeat-spin: repeat-spin 0.46s var(--spring-soft) both;
   --animate-repeat-one: repeat-one 0.44s var(--spring-hero) both;
+  --animate-star-pop: star-pop 0.44s var(--spring-hero) both;
+  --animate-star-unpop: star-unpop 0.28s var(--spring-soft) both;
 
   @keyframes menu-in {
     from {
@@ -196,6 +198,25 @@
     100% {
       transform: scale(1);
       opacity: 1;
+    }
+  }
+  @keyframes star-pop {
+    0% {
+      transform: scale(0.65) rotate(-14deg);
+    }
+    45% {
+      transform: scale(1.26) rotate(8deg);
+    }
+    100% {
+      transform: scale(1) rotate(0deg);
+    }
+  }
+  @keyframes star-unpop {
+    0% {
+      transform: scale(0.8);
+    }
+    100% {
+      transform: scale(1);
     }
   }
   @keyframes pill-catch {

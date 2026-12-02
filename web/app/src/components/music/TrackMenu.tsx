@@ -57,28 +57,32 @@ function AccountItems({
   onClose,
   onPlaylists,
   separator = true,
+  hideFavorite = false,
 }: {
   track: Track;
   onClose: () => void;
   onPlaylists: () => void;
   separator?: boolean;
+  hideFavorite?: boolean;
 }) {
-  const status = useLikeStatus(track.videoId);
+  const status = useLikeStatus(hideFavorite ? null : track.videoId);
   const setLiked = useSetLiked();
   const liked = status.data === 'LIKE';
   return (
     <>
       {separator && <MenuSeparator />}
-      <MenuItem
-        icon={<Star size={15} fill={liked ? 'currentColor' : 'none'} />}
-        disabled={status.isPending}
-        onSelect={() => {
-          setLiked.mutate({ videoId: track.videoId, liked: !liked });
-          onClose();
-        }}
-      >
-        {liked ? 'Unfavorite' : 'Favorite'}
-      </MenuItem>
+      {!hideFavorite && (
+        <MenuItem
+          icon={<Star size={15} fill={liked ? 'currentColor' : 'none'} />}
+          disabled={status.isPending}
+          onSelect={() => {
+            setLiked.mutate({ videoId: track.videoId, liked: !liked });
+            onClose();
+          }}
+        >
+          {liked ? 'Unfavorite' : 'Favorite'}
+        </MenuItem>
+      )}
       <MenuItem icon={<ListPlus size={15} />} trailing={<ChevronRight size={14} />} onSelect={onPlaylists}>
         Add to Playlist
       </MenuItem>
@@ -86,7 +90,17 @@ function AccountItems({
   );
 }
 
-function TrackMenuItems({ track, hideQueue, onClose }: { track: Track; hideQueue: boolean; onClose: () => void }) {
+function TrackMenuItems({
+  track,
+  hideQueue,
+  hideFavorite,
+  onClose,
+}: {
+  track: Track;
+  hideQueue: boolean;
+  hideFavorite: boolean;
+  onClose: () => void;
+}) {
   const [view, setView] = useState<'main' | 'playlists'>('main');
   const signedIn = useSignedIn();
   if (view === 'playlists') {
@@ -105,7 +119,15 @@ function TrackMenuItems({ track, hideQueue, onClose }: { track: Track; hideQueue
           </MenuItem>
         </>
       )}
-      {signedIn && <AccountItems track={track} onClose={onClose} onPlaylists={() => setView('playlists')} separator={!hideQueue} />}
+      {signedIn && (
+        <AccountItems
+          track={track}
+          onClose={onClose}
+          onPlaylists={() => setView('playlists')}
+          separator={!hideQueue}
+          hideFavorite={hideFavorite}
+        />
+      )}
     </>
   );
 }
@@ -119,6 +141,7 @@ export function TrackMenu({
   className,
   placement,
   hideQueue = false,
+  hideFavorite = false,
   onOpenChange,
 }: {
   track: Track;
@@ -127,6 +150,8 @@ export function TrackMenu({
   placement?: MenuPlacement;
   /** Omit Play Next / Add to Queue (used for the currently playing track). */
   hideQueue?: boolean;
+  /** Omit Favorite / Unfavorite when a dedicated FavoriteButton sits beside this menu. */
+  hideFavorite?: boolean;
   /** Told when the menu opens and closes; most mounts don't need to know. */
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -155,7 +180,7 @@ export function TrackMenu({
       </button>
       {anchor && (
         <Menu anchor={anchor} placement={placement} onClose={close} label={track.title}>
-          <TrackMenuItems track={track} hideQueue={hideQueue} onClose={close} />
+          <TrackMenuItems track={track} hideQueue={hideQueue} hideFavorite={hideFavorite} onClose={close} />
         </Menu>
       )}
     </>

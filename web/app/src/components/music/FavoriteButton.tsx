@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { StarFilledIcon, StarIcon } from '@/components/icons/Transport';
 import { useLikeStatus, useSetLiked, useSignedIn } from '@/data/music/queries';
 
@@ -16,8 +17,15 @@ export function FavoriteButton({ videoId, className, size = 18 }: FavoriteButton
   const signedIn = useSignedIn();
   const status = useLikeStatus(videoId);
   const setLiked = useSetLiked();
+  const [pulse, setPulse] = useState<{ videoId: string; count: number; liked: boolean } | null>(null);
   if (!signedIn || !videoId) return null;
   const liked = status.data === 'LIKE';
+  const activePulse = pulse && pulse.videoId === videoId ? pulse : null;
+  const anim = activePulse
+    ? activePulse.liked
+      ? ' animate-star-pop motion-reduce:animate-none'
+      : ' animate-star-unpop motion-reduce:animate-none'
+    : '';
   return (
     <button
       className={className}
@@ -26,10 +34,18 @@ export function FavoriteButton({ videoId, className, size = 18 }: FavoriteButton
       disabled={status.isPending}
       onClick={(event) => {
         event.stopPropagation();
-        setLiked.mutate({ videoId, liked: !liked });
+        const next = !liked;
+        setPulse((prev) => ({
+          videoId,
+          count: prev && prev.videoId === videoId ? prev.count + 1 : 1,
+          liked: next,
+        }));
+        setLiked.mutate({ videoId, liked: next });
       }}
     >
-      {liked ? <StarFilledIcon size={size} /> : <StarIcon size={size} />}
+      <span key={activePulse?.count ?? 0} className={`inline-flex${anim}`}>
+        {liked ? <StarFilledIcon size={size} /> : <StarIcon size={size} />}
+      </span>
     </button>
   );
 }
