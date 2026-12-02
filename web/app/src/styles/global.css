@@ -203,22 +203,19 @@
     }
   }
   @keyframes star-pop {
-    0% {
-      transform: scale(0.6) rotate(-72deg);
+    from {
+      transform: rotate(-72deg);
     }
-    50% {
-      transform: scale(1.22) rotate(12deg);
-    }
-    100% {
-      transform: scale(1) rotate(0deg);
+    to {
+      transform: rotate(0deg);
     }
   }
   @keyframes star-unpop {
-    0% {
-      transform: scale(0.84) rotate(22deg);
+    from {
+      transform: rotate(72deg);
     }
-    100% {
-      transform: scale(1) rotate(0deg);
+    to {
+      transform: rotate(0deg);
     }
   }
   @keyframes lyrics-pop {
