@@ -1,14 +1,18 @@
-import { Search, X } from 'lucide-react';
+import { Clock, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useSuggestions } from '@/data/music/queries';
 import type { MusicItem } from '@/data/music/types';
+import { useUi } from '@/state/ui';
 import { Artwork } from './Artwork';
 import { hrefFor } from './links';
 import { playTrack, toTrack } from './play';
 import { TrackMenu } from './TrackMenu';
 
-type Option = { kind: 'query'; text: string; typed: string; rest: string } | { kind: 'item'; item: MusicItem };
+type Option =
+  | { kind: 'recent'; text: string }
+  | { kind: 'query'; text: string; typed: string; rest: string }
+  | { kind: 'item'; item: MusicItem };
 
 /**
  * The centred search field and its suggestions (report §6): a pill field, and
@@ -22,6 +26,10 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
   const navigate = useNavigate();
+  const recentSearches = useUi((s) => s.recentSearches);
+  const addRecentSearch = useUi((s) => s.addRecentSearch);
+  const removeRecentSearch = useUi((s) => s.removeRecentSearch);
+  const clearRecentSearches = useUi((s) => s.clearRecentSearches);
   const suggestions = useSuggestions(open ? value : '');
   // A suggestion's track menu takes focus when it opens (Menu focuses its
   // first item), which would otherwise read as the field blurring and close
@@ -37,21 +45,32 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
 
   useEffect(() => setValue(initial), [initial]);
 
-  const options: Option[] = [
-    ...(suggestions.data?.queries ?? []).map((q) => ({ kind: 'query' as const, ...q })),
-    ...(suggestions.data?.items ?? []).map((item) => ({ kind: 'item' as const, item })),
-  ];
-  const showList = open && value.trim().length > 0 && options.length > 0;
+  const trimmed = value.trim();
+  const showingRecent = trimmed.length === 0;
+  const options: Option[] = showingRecent
+    ? recentSearches.map((text) => ({ kind: 'recent' as const, text }))
+    : [
+        ...(suggestions.data?.queries ?? []).map((q) => ({ kind: 'query' as const, ...q })),
+        ...(suggestions.data?.items ?? []).map((item) => ({ kind: 'item' as const, item })),
+      ];
+  const showList = open && options.length > 0;
+
+  const submitQuery = (q: string) => {
+    const cleaned = q.trim();
+    if (cleaned) addRecentSearch(cleaned);
+    onSearch(cleaned);
+  };
 
   const pick = (option: Option | undefined) => {
     if (menuOpen.current) return;
     setOpen(false);
     setActive(-1);
-    if (!option) return onSearch(value.trim());
-    if (option.kind === 'query') {
+    if (!option) return submitQuery(value);
+    if (option.kind === 'recent' || option.kind === 'query') {
       setValue(option.text);
-      return onSearch(option.text);
+      return submitQuery(option.text);
     }
+    addRecentSearch(option.item.title);
     const href = hrefFor(option.item);
     if (href) navigate(href);
     else playTrack(option.item);
@@ -121,26 +140,65 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
           className="absolute top-[calc(100%+3px)] left-0 z-(--z-contextual-menus) max-h-[min(700px,70vh)] w-[302px] overflow-y-auto rounded-[9px] border border-[#00000033] bg-thick-material py-1.5 shadow-[inset_0_0_0_1px_#ffffff33,0_8px_40px_#0000008c] [backdrop-filter:blur(60px)_saturate(2.2)]"
           role="listbox"
         >
+          {showingRecent && (
+            <li className="mx-1.5 flex items-center justify-between px-1.5 pt-0.5 pb-1" role="presentation">
+              <span className="type-callout-emphasized text-secondary">Recent Searches</span>
+              <button
+                type="button"
+                className="type-callout text-secondary hover:text-primary"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  clearRecentSearches();
+                  setActive(-1);
+                }}
+              >
+                Clear
+              </button>
+            </li>
+          )}
           {options.map((option, i) => {
             const item = option.kind === 'item' ? option.item : null;
             const playable = item !== null && (item.kind === 'song' || item.kind === 'video');
             return (
             <li
-              key={option.kind === 'query' ? `q-${option.text}` : `i-${option.item.id}`}
+              key={option.kind === 'recent' ? `r-${option.text}` : option.kind === 'query' ? `q-${option.text}` : `i-${option.item.id}`}
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === active}
-              className={option.kind === 'query' ? hint : `${lockup} ${playable ? lockupMenuCols : lockupCols}`}
+              className={
+                option.kind === 'recent'
+                  ? recentRow
+                  : option.kind === 'query'
+                    ? hint
+                    : `${lockup} ${playable ? lockupMenuCols : lockupCols}`
+              }
               data-active={i === active || undefined}
               onMouseDown={(e) => e.preventDefault()}
               onMouseEnter={() => setActive(i)}
               onClick={() => pick(option)}
             >
-              {option.kind === 'query' ? (
+              {option.kind === 'recent' ? (
+                <>
+                  <Clock size={13} strokeWidth={2.2} aria-hidden="true" />
+                  <span className="truncate text-primary group-data-active/option:text-pill">{option.text}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${option.text} from recent searches`}
+                    className="grid size-5 place-items-center rounded-full text-secondary opacity-0 transition-opacity duration-100 group-hover/option:opacity-100 group-data-active/option:text-pill focus-visible:opacity-100 hover:bg-quinary"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeRecentSearch(option.text);
+                    }}
+                  >
+                    <X size={12} strokeWidth={2.5} />
+                  </button>
+                </>
+              ) : option.kind === 'query' ? (
                 <>
                   <Search size={13} strokeWidth={2.4} aria-hidden="true" />
                   <span className="truncate">
-                    <span className="text-primary group-data-active/option:text-white">{option.typed}</span>
+                    <span className="text-primary group-data-active/option:text-pill">{option.typed}</span>
                     <span>{option.rest}</span>
                   </span>
                 </>
@@ -155,13 +213,13 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
                   </div>
                   <div className="flex min-w-0 flex-col">
                     <span className="truncate type-body">{option.item.title}</span>
-                    <span className="mt-px truncate type-callout text-secondary group-data-active/option:text-white">{option.item.subtitle || kindLabel(option.item.kind)}</span>
+                    <span className="mt-px truncate type-callout text-secondary group-data-active/option:text-pill">{option.item.subtitle || kindLabel(option.item.kind)}</span>
                   </div>
                   {playable && item && (
                     <TrackMenu
                       track={toTrack(item)}
                       onOpenChange={onMenuOpenChange}
-                      className="grid size-7 place-items-center rounded-full text-secondary opacity-0 transition-opacity duration-100 ease-in group-hover/option:opacity-100 group-data-active/option:text-white focus-visible:opacity-100 hover:bg-quinary group-data-active/option:hover:bg-white/20 data-open:opacity-100"
+                      className="grid size-7 place-items-center rounded-full text-secondary opacity-0 transition-opacity duration-100 ease-in group-hover/option:opacity-100 group-data-active/option:text-pill focus-visible:opacity-100 hover:bg-quinary group-data-active/option:hover:bg-black/15 data-open:opacity-100"
                     />
                   )}
                 </>
@@ -175,9 +233,10 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   );
 }
 
-// A suggestion row; hover or keyboard selection paints it in the key colour, white text.
-const optionRow = 'group/option mx-1.5 cursor-default rounded-[3px] data-active:bg-key-bg data-active:text-white';
+// A suggestion row; hover or keyboard selection paints it in the key colour with contrasting pill text.
+const optionRow = 'group/option mx-1.5 cursor-default rounded-[3px] data-active:bg-key-bg data-active:text-pill';
 const hint = `${optionRow} grid grid-cols-[16px_minmax(0,1fr)] items-center p-1 type-body text-secondary`;
+const recentRow = `${optionRow} grid grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-1.5 p-1 type-body text-secondary`;
 const lockup = `${optionRow} mt-1.5 grid items-center gap-x-2.5 p-1.5`;
 const lockupCols = 'grid-cols-[46px_minmax(0,1fr)]';
 const lockupMenuCols = 'grid-cols-[46px_minmax(0,1fr)_auto]';

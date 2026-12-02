@@ -28,6 +28,11 @@ interface UiState {
   /** Appearance: follows the OS ('system'), or forced 'light' / 'dark'. */
   theme: ThemePreference;
   setTheme: (theme: ThemePreference) => void;
+  /** Recent search queries, newest first, persisted in localStorage. */
+  recentSearches: string[];
+  addRecentSearch: (query: string) => void;
+  removeRecentSearch: (query: string) => void;
+  clearRecentSearches: () => void;
   /** Open modals that push the underlying surface back. */
   modalDepth: number;
   pushModalDepth: () => void;
@@ -37,6 +42,29 @@ interface UiState {
 const BANNER_KEY = 'bitchord:install-banner-dismissed';
 const THEME_KEY = 'bitchord:theme';
 const FS_PANEL_KEY = 'bitchord:fs-panel';
+const RECENT_SEARCHES_KEY = 'bitchord:recent-searches';
+const MAX_RECENT_SEARCHES = 10;
+
+function readRecentSearches(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, MAX_RECENT_SEARCHES);
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentSearches(list: string[]) {
+  try {
+    if (list.length) localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(list));
+    else localStorage.removeItem(RECENT_SEARCHES_KEY);
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
 
 function readInitialFsPanel(): FullScreenPanel {
   const saved = localStorage.getItem(FS_PANEL_KEY);
@@ -105,6 +133,26 @@ export const useUi = create<UiState>()((set) => ({
     localStorage.setItem(THEME_KEY, theme);
     applyTheme(theme, true);
     set({ theme });
+  },
+  recentSearches: readRecentSearches(),
+  addRecentSearch: (raw) =>
+    set((s) => {
+      const q = raw.trim();
+      if (!q) return s;
+      const lower = q.toLowerCase();
+      const next = [q, ...s.recentSearches.filter((item) => item.toLowerCase() !== lower)].slice(0, MAX_RECENT_SEARCHES);
+      writeRecentSearches(next);
+      return { recentSearches: next };
+    }),
+  removeRecentSearch: (query) =>
+    set((s) => {
+      const next = s.recentSearches.filter((item) => item !== query);
+      writeRecentSearches(next);
+      return { recentSearches: next };
+    }),
+  clearRecentSearches: () => {
+    writeRecentSearches([]);
+    set({ recentSearches: [] });
   },
   modalDepth: 0,
   pushModalDepth: () => set((s) => ({ modalDepth: s.modalDepth + 1 })),

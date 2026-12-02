@@ -1,3 +1,5 @@
+import { Clock, X } from 'lucide-react';
+import { useEffect } from 'react';
 import { useSearchParams } from 'react-router';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { Artwork } from '@/components/music/Artwork';
@@ -12,6 +14,7 @@ import { useCategories, useSearch, useYouTubeReady } from '@/data/music/queries'
 import type { MusicItem, SearchResults, Shelf } from '@/data/music/types';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
+import { useUi } from '@/state/ui';
 
 const KIND_LABEL: Record<MusicItem['kind'], string> = {
   song: 'Song',
@@ -133,19 +136,73 @@ function Results({ query }: { query: string }) {
   );
 }
 
-function Landing() {
+function RecentSearchesSection({ onSelect }: { onSelect: (query: string) => void }) {
+  const recentSearches = useUi((s) => s.recentSearches);
+  const removeRecentSearch = useUi((s) => s.removeRecentSearch);
+  const clearRecentSearches = useUi((s) => s.clearRecentSearches);
+  if (!recentSearches.length) return null;
+  return (
+    <section className="mx-(--body-gutter) mt-4 mb-2" aria-label="Recent Searches">
+      <div className="mb-2.5 flex items-baseline justify-between">
+        <h2 className="type-title-2-emphasized">Recent Searches</h2>
+        <button
+          type="button"
+          className="type-callout-medium text-secondary hover:text-primary"
+          onClick={clearRecentSearches}
+        >
+          Clear
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {recentSearches.map((term) => (
+          <div
+            key={term}
+            className="group/chip flex items-center rounded-pill bg-quinary transition-colors duration-150 hover:bg-quaternary"
+          >
+            <button
+              type="button"
+              className="flex items-center gap-1.5 py-1.5 pr-1 pl-3 type-body text-primary"
+              onClick={() => onSelect(term)}
+            >
+              <Clock size={13} strokeWidth={2.2} className="flex-none text-secondary" aria-hidden="true" />
+              <span className="max-w-[220px] truncate">{term}</span>
+            </button>
+            <button
+              type="button"
+              aria-label={`Remove ${term} from recent searches`}
+              className="mr-1 grid size-5 place-items-center rounded-full text-secondary hover:bg-quaternary hover:text-primary"
+              onClick={() => removeRecentSearch(term)}
+            >
+              <X size={12} strokeWidth={2.4} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Landing({ onSelect }: { onSelect: (query: string) => void }) {
   const categories = useCategories();
   if (categories.isError) return <LoadError error={categories.error} onRetry={() => void categories.refetch()} />;
   if (!categories.data) {
     return (
-      <div className="mx-(--body-gutter) mt-[46px] mb-8 grid grid-cols-4 gap-5" aria-busy="true">
-        {Array.from({ length: 12 }, (_, i) => (
-          <SkeletonBlock key={i} aspectRatio="16 / 9" radius="var(--radius-artwork-large)" />
-        ))}
-      </div>
+      <>
+        <RecentSearchesSection onSelect={onSelect} />
+        <div className="mx-(--body-gutter) mt-[46px] mb-8 grid grid-cols-4 gap-5" aria-busy="true">
+          {Array.from({ length: 12 }, (_, i) => (
+            <SkeletonBlock key={i} aspectRatio="16 / 9" radius="var(--radius-artwork-large)" />
+          ))}
+        </div>
+      </>
     );
   }
-  return <CategoryTiles groups={categories.data.map((g) => ({ ...g, title: g.title || 'Browse Categories' }))} />;
+  return (
+    <>
+      <RecentSearchesSection onSelect={onSelect} />
+      <CategoryTiles groups={categories.data.map((g) => ({ ...g, title: g.title || 'Browse Categories' }))} />
+    </>
+  );
 }
 
 /** Search (report §6): a sticky bar with the field, then categories or grouped results. */
@@ -153,6 +210,17 @@ export default function SearchPage() {
   const { missing } = useYouTubeReady();
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
+  const addRecentSearch = useUi((s) => s.addRecentSearch);
+
+  useEffect(() => {
+    if (query.trim()) addRecentSearch(query);
+  }, [query, addRecentSearch]);
+
+  const runSearch = (q: string) => {
+    const cleaned = q.trim();
+    if (cleaned) addRecentSearch(cleaned);
+    setParams(cleaned ? { q: cleaned } : {});
+  };
 
   return (
     <>
@@ -162,9 +230,9 @@ export default function SearchPage() {
         the suggestions inside it could only blur the bar itself and showed the page underneath unblurred.
       */}
       <div className="sticky top-0 z-[calc(var(--z-default)+5)] flex justify-center px-(--body-gutter) py-3 before:absolute before:inset-0 before:-z-1 before:bg-header-material before:[backdrop-filter:saturate(180%)_blur(20px)]">
-        <SearchField initial={query} onSearch={(q) => setParams(q ? { q } : {})} />
+        <SearchField initial={query} onSearch={runSearch} />
       </div>
-      {missing ? <NeedsExtension what="and search YouTube Music" /> : query ? <Results query={query} /> : <Landing />}
+      {missing ? <NeedsExtension what="and search YouTube Music" /> : query ? <Results query={query} /> : <Landing onSelect={runSearch} />}
     </>
   );
 }
