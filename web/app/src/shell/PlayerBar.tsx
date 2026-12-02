@@ -4,8 +4,7 @@ import {
   ForwardIcon,
   LyricsActiveIcon,
   LyricsIcon,
-  PauseIcon,
-  PlayIcon,
+  PlayPauseIcon,
   RepeatIcon,
   RepeatOneIcon,
   ShuffleIcon,
@@ -165,7 +164,7 @@ export function PlayerBar() {
               <BackwardIcon size={26} />
             </button>
             <button className={transport} disabled={!hasTrack} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
-              {playing ? <PauseIcon size={28} /> : <PlayIcon size={28} />}
+              <PlayPauseIcon playing={playing} size={28} />
             </button>
             <button className={transport} disabled={!hasTrack || !hasNext} aria-label="Next" onClick={next}>
               <ForwardIcon size={26} />

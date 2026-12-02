@@ -6,8 +6,7 @@ import {
   ForwardIcon,
   LyricsActiveIcon,
   LyricsIcon,
-  PauseIcon,
-  PlayIcon,
+  PlayPauseIcon,
   RepeatIcon,
   RepeatOneIcon,
   ShuffleIcon,
@@ -98,7 +97,7 @@ function Transport() {
         <BackwardIcon size={40} />
       </button>
       <button className={`${transportButton} size-14 text-primary`} disabled={!hasTrack} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
-        {playing ? <PauseIcon size={48} /> : <PlayIcon size={48} />}
+        <PlayPauseIcon playing={playing} size={48} />
       </button>
       <button className={skip} disabled={!hasTrack || !hasNext} aria-label="Next" onClick={next}>
         <ForwardIcon size={40} />
