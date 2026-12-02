@@ -550,7 +550,6 @@
   }
   [data-fs-phase='entering'] [data-fs-glass] {
     opacity: 1;
-    visibility: visible;
     transition: none !important;
   }
   [data-fs-phase='open'] [data-fs-mesh] {
@@ -558,18 +557,16 @@
     transition: opacity 0.28s ease-out;
   }
   [data-fs-phase='open'] [data-fs-glass] {
-    opacity: 0;
-    visibility: hidden;
-    transition: opacity 0.24s ease-out, visibility 0s linear 0.24s;
+    opacity: 0.01;
+    transition: opacity 0.3s ease-out;
   }
   [data-fs-phase='closing'] [data-fs-mesh] {
     opacity: 0;
-    transition: opacity 0.22s ease-in 0.1s;
+    transition: opacity 0.26s ease-in 0.06s;
   }
   [data-fs-phase='closing'] [data-fs-glass] {
     opacity: 1;
-    visibility: visible;
-    transition: opacity 0.22s ease-out 0.1s, visibility 0s linear 0s;
+    transition: opacity 0.28s cubic-bezier(0.32, 0.72, 0, 1) 0.06s;
   }
 
   [data-fs-phase='entering'] [data-fs-controls],
