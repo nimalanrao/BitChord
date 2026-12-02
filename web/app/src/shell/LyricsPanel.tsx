@@ -40,8 +40,14 @@ let lyricFont: Promise<void> | null = null;
 let lyricFontLoaded = false;
 let sharedLyricSheet: CSSStyleSheet | null = null;
 
-/** Suppresses every residual line blur (including .scroll-exiting) while `no-blur` is active during transitions. */
-const NO_BLUR = ':host([no-blur]) .lyrics-line { filter: none !important; }';
+/**
+ * Suppresses every residual line blur (including .scroll-exiting) while `no-blur`
+ * is active during initial text layout / transitions, and isolates each line's
+ * paint/layout so enabling blur after text render doesn't stall the main thread.
+ */
+const NO_BLUR =
+  ':host([no-blur]) .lyrics-line { filter: none !important; transition: none !important; }' +
+  ' .lyrics-line { contain: layout style; transition: filter 0.32s ease-out; }';
 
 function getLyricSheet(): CSSStyleSheet {
   if (!sharedLyricSheet) {
@@ -119,6 +125,8 @@ function LyricsView({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const element = useRef<AmLyricsElement | null>(null);
+  // Defer line blur until after text renders, scrolls, and finishes its reveal transition.
+  const [blurAllowed, setBlurAllowed] = useState(false);
   const deck = usePlayer((s) => s.deck);
   const mixing = usePlayer((s) => s.mixing);
   const videoId = usePlayer((s) => s.nowPlaying?.videoId);
@@ -135,7 +143,8 @@ function LyricsView({
     el.ttml = ttml;
     el.interpolate = true;
     el.autoScroll = true;
-    el.noBlur = noBlur;
+    // Always render text unblurred first so layout + reveal stay 60fps.
+    el.noBlur = true;
     el.highlightColor = '#ffffff';
     el.fontFamily = LYRIC_FONT;
     el.className = 'block min-h-0 flex-1 overflow-hidden [--am-lyrics-highlight-color:#fff]';
@@ -154,6 +163,7 @@ function LyricsView({
     element.current = el;
     const unmounted = new AbortController();
     let revealRaf = 0;
+    let blurTimer = 0;
     void Promise.resolve(el.updateComplete).then(() => {
       if (unmounted.signal.aborted) return;
       const root = el.shadowRoot;
@@ -186,12 +196,22 @@ function LyricsView({
           el.style.transition = 'opacity 0.24s ease-out, transform 0.36s var(--spring-soft)';
           el.style.opacity = '1';
           el.style.transform = 'translate3d(0px, 0px, 0px)';
+          blurTimer = window.setTimeout(() => {
+            if (!unmounted.signal.aborted) setBlurAllowed(true);
+          }, 380);
+        });
+      } else {
+        revealRaf = requestAnimationFrame(() => {
+          blurTimer = window.setTimeout(() => {
+            if (!unmounted.signal.aborted) setBlurAllowed(true);
+          }, 140);
         });
       }
     });
     return () => {
       unmounted.abort();
       cancelAnimationFrame(revealRaf);
+      window.clearTimeout(blurTimer);
       el.removeEventListener('line-click', onLineClick);
       el.remove();
       element.current = null;
@@ -201,12 +221,29 @@ function LyricsView({
   }, []);
 
   useEffect(() => {
-    if (element.current && element.current.ttml !== ttml) element.current.ttml = ttml;
+    const el = element.current;
+    if (!el || el.ttml === ttml) return;
+    // Disable blur while the new song's lyrics lay out, then re-enable once painted.
+    setBlurAllowed(false);
+    el.noBlur = true;
+    el.ttml = ttml;
+    let cancelled = false;
+    let timer = 0;
+    void Promise.resolve(el.updateComplete).then(() => {
+      if (cancelled) return;
+      timer = window.setTimeout(() => {
+        if (!cancelled) setBlurAllowed(true);
+      }, 160);
+    });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [ttml]);
 
   useEffect(() => {
-    if (element.current) element.current.noBlur = noBlur;
-  }, [noBlur]);
+    if (element.current) element.current.noBlur = noBlur || !blurAllowed;
+  }, [noBlur, blurAllowed]);
 
   useEffect(() => {
     const audio = getAudio();
