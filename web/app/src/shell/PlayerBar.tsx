@@ -18,7 +18,6 @@ import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { preloadFullScreenPlayer } from './fullScreenLoader';
 import { Lcd } from './Lcd';
-import { warmMeshBackdrop } from './MeshBackdrop';
 import { fadeForVolume, VolumeControl } from './VolumeControl';
 
 const control = 'grid place-items-center rounded-[6px] disabled:opacity-40';
@@ -60,19 +59,14 @@ export function PlayerBar() {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revealRafRef = useRef<number>(0);
 
-  // Preload the full-screen chunk, WebGL mesh, palette, and 600px artwork once a track is loaded.
+  // Preload the full-screen chunk, palette, and 600px artwork once a track is loaded.
   useEffect(() => {
-    if (hasTrack) {
-      void preloadFullScreenPlayer();
-      warmMeshBackdrop(artworkUrl);
-    }
+    if (hasTrack) void preloadFullScreenPlayer();
   }, [hasTrack]);
 
   useEffect(() => {
     if (!artworkUrl) return;
-    void meshPalette(artworkUrl)
-      .then(() => warmMeshBackdrop(artworkUrl))
-      .catch(() => undefined);
+    void meshPalette(artworkUrl).catch(() => undefined);
     const img = new Image();
     img.referrerPolicy = 'no-referrer';
     img.decoding = 'async';

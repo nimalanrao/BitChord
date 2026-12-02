@@ -1,17 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import {
-  cachedBackdropTrio,
-  cachedMeshPalette,
-  FALLBACK_TRIO,
-  loadBackdropTrio,
-  trioFromCells,
-  trioFromVideo,
-  type BackdropTrio,
-  type Vec3,
-} from '@/lib/meshPalette';
-import { useBackdropDev, type BackdropParams } from '@/state/backdropDev';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { GRID, meshPalette, type Rgb } from '@/lib/meshPalette';
 
-const MAX_BACKING_DIM = 1440;
+/*
+ * The 2D fallback's banding is broken up by a still film of grain (bg-grain).
+ * The WebGL mesh dithers itself, finer and per frame, so it goes without.
+ */
+const backdrop =
+  'absolute inset-0 -z-1 overflow-hidden bg-[#343438] data-fallback:after:absolute data-fallback:after:inset-0 data-fallback:after:bg-grain data-fallback:after:opacity-6';
+
+const FRAME_MS = 1000 / 30;
+const FADE_MS = 1200;
+/** Before the artwork is read, and when it can't be: a neutral dark grey. */
+const FALLBACK: Rgb[] = Array.from({ length: GRID * GRID }, () => [52, 52, 56]);
 
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 function useReducedMotion(): boolean {
@@ -24,174 +24,99 @@ function useReducedMotion(): boolean {
   );
 }
 
-function cssRgb([r, g, b]: Vec3, a: number): string {
-  return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)} / ${a})`;
+/**
+ * Each cell's blob: where it sits and how it drifts. The grid is turned a
+ * quarter: the colours keep their neighbours and proportions, but don't line
+ * up column for column with the artwork shown over them, which otherwise reads
+ * as a blurred reflection.
+ */
+const BLOBS = Array.from({ length: GRID * GRID }, (_, i) => {
+  const row = Math.floor(i / GRID);
+  const col = i % GRID;
+  const spread = (n: number) => -0.1 + ((n + 0.5) / GRID) * 1.2;
+  // A fixed pseudo-random phase per cell, so every track drifts the same way.
+  const seed = (n: number) => ((Math.sin(i * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1;
+  return {
+    x: spread(GRID - 1 - row),
+    y: spread(col),
+    phase: [seed(1), seed(2), seed(3)].map((v) => v * Math.PI * 2) as [number, number, number],
+    speed: [0.07 + seed(4) * 0.06, 0.06 + seed(5) * 0.06, 0.05 + seed(6) * 0.04] as [number, number, number],
+  };
+});
+
+/** Where every blob is at [seconds]: x and y as fractions of the screen, the reach as one of its longer side. */
+function blobsAt(seconds: number): [number, number, number][] {
+  return BLOBS.map(({ x, y, phase: [px, py, pr], speed: [sx, sy, sr] }) => [
+    x + 0.16 * Math.sin(seconds * sx + px),
+    y + 0.2 * Math.cos(seconds * sy + py),
+    0.62 * (0.85 + 0.2 * Math.sin(seconds * sr + pr)),
+  ]);
 }
 
-/** Static multi-stop CSS gradient matching the Apple TV trio while the pill expands. */
-function cssBaseGradient(trio: BackdropTrio): string {
-  return [
-    `radial-gradient(circle at 22% 28%, ${cssRgb(trio.prim, 0.9)} 0%, transparent 68%)`,
-    `radial-gradient(circle at 78% 72%, ${cssRgb(trio.acc, 0.68)} 0%, transparent 64%)`,
-    `linear-gradient(${cssRgb(trio.deep, 1)}, ${cssRgb(trio.deep, 1)})`,
-  ].join(', ');
+function mix(from: Rgb[], to: Rgb[], k: number): Rgb[] {
+  return to.map((c, i) => c.map((v, j) => from[i]![j]! + (v - from[i]![j]!) * k) as Rgb);
 }
 
-function lerpVec3(cur: Vec3, dst: Vec3, k: number): Vec3 {
-  return [cur[0] + (dst[0] - cur[0]) * k, cur[1] + (dst[1] - cur[1]) * k, cur[2] + (dst[2] - cur[2]) * k];
+function average(cells: Rgb[]): Rgb {
+  const sum = cells.reduce<Rgb>((a, c) => [a[0] + c[0], a[1] + c[1], a[2] + c[2]], [0, 0, 0]);
+  return sum.map((v) => v / cells.length) as Rgb;
 }
 
-function trioDist(a: BackdropTrio, b: BackdropTrio): number {
-  let max = 0;
-  for (let i = 0; i < 3; i++) {
-    max = Math.max(
-      max,
-      Math.abs(a.deep[i]! - b.deep[i]!),
-      Math.abs(a.prim[i]! - b.prim[i]!),
-      Math.abs(a.acc[i]! - b.acc[i]!),
-    );
-  }
-  return max;
-}
-
-const VERTEX = `attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
-
-const FRAGMENT = `
-precision highp float;
-
-uniform vec2 uRes;
-uniform float uTime;
-uniform vec3 uDeep;
-uniform vec3 uPrim;
-uniform vec3 uAcc;
-uniform vec4 uOrbit;
-uniform vec2 uRot;
-uniform vec2 uGrain;
-uniform vec4 uColorCtrl; // brightness, saturation, contrast, maxLuma
-uniform vec4 uLineCtrl;  // intensity, sharpness, bend, freq
-uniform vec4 uPoolCtrl;  // poolBlur, poolStrength, accentStrength, vignette
-uniform vec4 uNoiseCtrl; // noiseAmount, lineCount, 0, 0
-
-vec2 rotVec(vec2 cs, vec2 v) {
-  return vec2(cs.x * v.x - cs.y * v.y, cs.y * v.x + cs.x * v.y);
-}
-
-// Uncorrelated 2D hash returning triangular-distributed noise in [-1, 1], zero striping.
-float grainNoise(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-  q += dot(q, q.yzx + 33.33);
-  vec2 r = fract((q.xx + q.yz) * q.zy);
-  return r.x - r.y;
-}
-
-void main() {
-  vec2 uv = gl_FragCoord.xy / uRes;
-  uv.y = 1.0 - uv.y;
-  float aspect = clamp(uRes.x / max(uRes.y, 1.0), 0.7, 2.0);
-  vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
-
-  float t = uTime;
-  float poolK = uPoolCtrl.x;
-
-  // Massive, heavily blurred Apple TV-style ambient colour pools drifting slowly.
-  vec2 d1 = p - uOrbit.xy;
-  vec2 d2 = p - uOrbit.zw;
-  vec2 d3 = p + uOrbit.xy * 0.65;
-  float pool1 = exp(-dot(d1, d1) * poolK);
-  float pool2 = exp(-dot(d2, d2) * (poolK * 1.25));
-  float pool3 = exp(-dot(d3, d3) * (poolK * 0.85));
-
-  vec3 color = uDeep;
-  color = mix(color, uPrim, clamp((pool1 * 0.78 + pool3 * 0.34) * uPoolCtrl.y, 0.0, 0.94));
-  color = mix(color, uAcc, clamp(pool2 * 0.62 * uPoolCtrl.z, 0.0, 0.78));
-
-  // Curved luminous ribbon(s) arching smoothly across the frame (1 by default).
-  float lineIntensity = uLineCtrl.x;
-  if (lineIntensity > 0.001) {
-    vec2 rp = rotVec(uRot, p);
-    float sharp = uLineCtrl.y;
-    float bend = uLineCtrl.z;
-    float freq = uLineCtrl.w;
-    float lineCount = uNoiseCtrl.y;
-    vec3 lineTint = mix(uPrim, uAcc, 0.72);
-
-    float c1 = bend * sin(rp.x * freq + t * 0.085) + bend * 0.36 * cos(rp.x * (freq * 0.6) - t * 0.06);
-    float dist1 = rp.y - c1;
-    float halo = exp(-dist1 * dist1 * (sharp * 0.36));
-    float core = exp(-dist1 * dist1 * sharp);
-
-    if (lineCount >= 1.5) {
-      float c2 = bend * 0.9 * cos(rp.x * (freq * 0.85) - t * 0.07 + 1.2) - 0.24;
-      float dist2 = rp.y - c2;
-      halo = max(halo, exp(-dist2 * dist2 * (sharp * 0.42)) * 0.8);
-      core = max(core, exp(-dist2 * dist2 * (sharp * 1.15)) * 0.85);
-    }
-    if (lineCount >= 2.5) {
-      float c3 = bend * 0.85 * sin(rp.x * (freq * 1.1) + t * 0.065 + 2.4) + 0.24;
-      float dist3 = rp.y - c3;
-      halo = max(halo, exp(-dist3 * dist3 * (sharp * 0.45)) * 0.72);
-      core = max(core, exp(-dist3 * dist3 * (sharp * 1.2)) * 0.75);
-    }
-
-    color = mix(color, lineTint, clamp(halo * lineIntensity * 0.9, 0.0, 0.78));
-    color += lineTint * (core * lineIntensity * 0.68);
-  }
-
-  // Live brightness, saturation, contrast, and soft luminance ceiling.
-  color *= uColorCtrl.x;
-  float satLuma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  color = mix(vec3(satLuma), color, uColorCtrl.y);
-  color = clamp(color, 0.0, 1.0);
-  color = mix(color, color * color * (3.0 - 2.0 * color), uColorCtrl.z);
-
-  float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  float maxL = uColorCtrl.w;
-  if (luma > maxL) {
-    float target = maxL + (luma - maxL) * 0.35;
-    color *= target / luma;
-  }
-
-  // Gentle Apple TV vignette for depth.
-  float vig = 1.0 - uPoolCtrl.w * dot(uv - 0.5, uv - 0.5) * 2.2;
-  color *= clamp(vig, 0.55, 1.0);
-
-  // Organic randomized film grain (breaks up 8-bit gradient banding).
-  float noiseAmt = uNoiseCtrl.x;
-  if (noiseAmt > 0.0005) {
-    float l2 = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    color += grainNoise(gl_FragCoord.xy + uGrain) * noiseAmt * (0.72 + 0.56 * l2);
-  }
-
-  gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
-}`;
-
-interface ShaderRenderer {
-  draw: (seconds: number, trio: BackdropTrio, params: BackdropParams) => void;
-  resize: (width: number, height: number, resScale: number) => void;
+interface Renderer {
+  draw: (cells: Rgb[], seconds: number) => void;
   dispose: () => void;
 }
 
-function webglRenderer(canvas: HTMLCanvasElement): ShaderRenderer | null {
-  const gl = canvas.getContext('webgl', {
-    alpha: false,
-    antialias: false,
-    depth: false,
-    stencil: false,
-    preserveDrawingBuffer: false,
-    powerPreference: 'high-performance',
-  });
-  if (!gl) return null;
+/*
+ * The mesh, worked out for every pixel of the screen: each blob a soft
+ * Gaussian, the colours blended in linear light (so two colours meet through
+ * a clean mid-tone, not a muddy one), then a triangular dither of under one
+ * 8-bit step that changes every frame. That last part is what keeps smooth
+ * dark gradients from banding without the visible grain a fixed texture gives.
+ */
+const VERTEX = `attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
+const FRAGMENT = `
+precision highp float;
+uniform vec2 uRes;
+uniform vec3 uBase;
+uniform vec3 uCol[${GRID * GRID}];
+uniform vec3 uBlob[${GRID * GRID}];
+uniform float uFrame;
 
-  const compile = (type: number, source: string) => {
+float hash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031 + uFrame * 0.0137);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  float side = max(uRes.x, uRes.y);
+  vec3 sum = pow(uBase, vec3(2.2)) * 0.35;
+  float weight = 0.35;
+  for (int i = 0; i < ${GRID * GRID}; i++) {
+    float d = distance(px, uBlob[i].xy * uRes) / (uBlob[i].z * side);
+    float w = exp(-4.0 * d * d);
+    sum += pow(uCol[i], vec3(2.2)) * w;
+    weight += w;
+  }
+  vec3 color = pow(sum / weight, vec3(1.0 / 2.2));
+  color += (hash(gl_FragCoord.xy) + hash(gl_FragCoord.yx + 17.0) - 1.0) / 255.0;
+  gl_FragColor = vec4(color, 1.0);
+}`;
+
+function webglRenderer(canvas: HTMLCanvasElement): Renderer | null {
+  const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' });
+  if (!gl) return null;
+  const shader = (type: number, source: string) => {
     const s = gl.createShader(type)!;
     gl.shaderSource(s, source);
     gl.compileShader(s);
     return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
   };
-  const vertex = compile(gl.VERTEX_SHADER, VERTEX);
-  const fragment = compile(gl.FRAGMENT_SHADER, FRAGMENT);
+  const vertex = shader(gl.VERTEX_SHADER, VERTEX);
+  const fragment = shader(gl.FRAGMENT_SHADER, FRAGMENT);
   if (!vertex || !fragment) return null;
-
   const program = gl.createProgram()!;
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
@@ -202,86 +127,32 @@ function webglRenderer(canvas: HTMLCanvasElement): ShaderRenderer | null {
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const pos = gl.getAttribLocation(program, 'p');
-  gl.enableVertexAttribArray(pos);
-  gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+  const position = gl.getAttribLocation(program, 'p');
+  gl.enableVertexAttribArray(position);
+  gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
 
-  const uRes = gl.getUniformLocation(program, 'uRes');
-  const uTime = gl.getUniformLocation(program, 'uTime');
-  const uDeep = gl.getUniformLocation(program, 'uDeep');
-  const uPrim = gl.getUniformLocation(program, 'uPrim');
-  const uAcc = gl.getUniformLocation(program, 'uAcc');
-  const uOrbit = gl.getUniformLocation(program, 'uOrbit');
-  const uRot = gl.getUniformLocation(program, 'uRot');
-  const uGrain = gl.getUniformLocation(program, 'uGrain');
-  const uColorCtrl = gl.getUniformLocation(program, 'uColorCtrl');
-  const uLineCtrl = gl.getUniformLocation(program, 'uLineCtrl');
-  const uPoolCtrl = gl.getUniformLocation(program, 'uPoolCtrl');
-  const uNoiseCtrl = gl.getUniformLocation(program, 'uNoiseCtrl');
-
-  let width = 1280;
-  let height = 720;
-  let grainStep = -1;
-  let grainX = Math.random() * 100;
-  let grainY = Math.random() * 100;
-
-  const resize = (cssW: number, cssH: number, resScale: number) => {
-    const cap = MAX_BACKING_DIM / Math.max(cssW, cssH, MAX_BACKING_DIM);
-    const scale = Math.min(window.devicePixelRatio || 1, 1) * cap * Math.max(0.25, Math.min(1, resScale));
-    width = Math.max(1, Math.round(cssW * scale));
-    height = Math.max(1, Math.round(cssH * scale));
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
-    gl.viewport(0, 0, width, height);
-  };
-  resize(
-    canvas.clientWidth || window.innerWidth,
-    canvas.clientHeight || window.innerHeight,
-    useBackdropDev.getState().params.resScale,
-  );
+  const at = (name: string) => gl.getUniformLocation(program, name);
+  const [uRes, uBase, uCol, uBlob, uFrame] = ['uRes', 'uBase', 'uCol', 'uBlob', 'uFrame'].map(at);
+  let frame = 0;
 
   return {
-    draw(seconds, trio, params) {
-      const baseAngle = (params.lineAngle * Math.PI) / 180;
-      const angle = baseAngle + 0.14 * Math.sin(seconds * 0.032);
-      if (params.randomizeNoise && params.noiseFps > 0) {
-        const step = Math.floor(seconds * params.noiseFps);
-        if (step !== grainStep) {
-          grainStep = step;
-          grainX = Math.random() * 100;
-          grainY = Math.random() * 100;
-        }
+    draw(cells, seconds) {
+      // One device pixel per CSS pixel at most: the mesh has no detail a denser canvas would show.
+      const scale = Math.min(window.devicePixelRatio || 1, 1);
+      const width = Math.max(1, Math.round(canvas.clientWidth * scale));
+      const height = Math.max(1, Math.round(canvas.clientHeight * scale));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
       }
-
-      gl.uniform2f(uRes, width, height);
-      gl.uniform1f(uTime, seconds);
-      gl.uniform3f(uDeep, trio.deep[0], trio.deep[1], trio.deep[2]);
-      gl.uniform3f(uPrim, trio.prim[0], trio.prim[1], trio.prim[2]);
-      gl.uniform3f(uAcc, trio.acc[0], trio.acc[1], trio.acc[2]);
-      gl.uniform4f(
-        uOrbit,
-        -0.42 + 0.18 * Math.sin(seconds * 0.036),
-        -0.18 + 0.14 * Math.cos(seconds * 0.028),
-        0.44 + 0.16 * Math.cos(seconds * 0.031),
-        0.16 + 0.15 * Math.sin(seconds * 0.025),
-      );
-      gl.uniform2f(uRot, Math.cos(angle), Math.sin(angle));
-      gl.uniform2f(uGrain, grainX, grainY);
-      gl.uniform4f(uColorCtrl, params.brightness, params.saturation, params.contrast, params.maxLuma);
-      gl.uniform4f(
-        uLineCtrl,
-        params.showLine ? params.lineIntensity : 0,
-        params.lineBlur,
-        params.lineBend,
-        params.lineFreq,
-      );
-      gl.uniform4f(uPoolCtrl, params.poolBlur, params.poolStrength, params.accentStrength, params.vignette);
-      gl.uniform4f(uNoiseCtrl, params.noiseAmount, params.lineCount, 0, 0);
+      gl.viewport(0, 0, width, height);
+      gl.uniform2f(uRes!, width, height);
+      gl.uniform3fv(uBase!, average(cells).map((v) => v / 255));
+      gl.uniform3fv(uCol!, cells.flatMap((c) => c.map((v) => v / 255)));
+      gl.uniform3fv(uBlob!, blobsAt(seconds).flat());
+      gl.uniform1f(uFrame!, (frame = (frame + 1) % 1024));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
-    resize,
     dispose() {
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);
@@ -291,313 +162,130 @@ function webglRenderer(canvas: HTMLCanvasElement): ShaderRenderer | null {
   };
 }
 
-interface SharedShader {
-  canvas: HTMLCanvasElement;
-  renderer: ShaderRenderer;
-  seconds: number;
-  lastWidth: number;
-  lastHeight: number;
-  lastResScale: number;
-}
-
-/** Kept alive across mounts so the shader only compiles once per tab. */
-let shared: SharedShader | null = null;
-
-function ensureSharedShader(): SharedShader | null {
-  if (shared) return shared;
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.className = 'absolute inset-0 size-full';
-  const w = Math.max(1, window.innerWidth || 1280);
-  const h = Math.max(1, window.innerHeight || 720);
-  const resScale = useBackdropDev.getState().params.resScale;
-  const renderer = webglRenderer(canvas);
-  if (!renderer) return null;
-  renderer.resize(w, h, resScale);
-  shared = { canvas, renderer, seconds: 0, lastWidth: w, lastHeight: h, lastResScale: resScale };
-  return shared;
-}
-
-/** Pre-compiles the shader and caches the reduced cover trio on idle before the player opens. */
-export function warmMeshBackdrop(artworkUrl?: string | null): void {
-  const run = () => {
-    ensureSharedShader();
-    const threshold = useBackdropDev.getState().params.pastelThreshold;
-    if (artworkUrl) void loadBackdropTrio(artworkUrl, threshold).catch(() => undefined);
+/**
+ * Without WebGL: the same blobs as radial gradients on a 64×40 canvas the
+ * browser stretches. Softer and coarser, but it never fails.
+ */
+const SMALL_WIDTH = 64;
+const SMALL_HEIGHT = 40;
+const css = ([r, g, b]: Rgb, a: number) => `rgb(${r | 0} ${g | 0} ${b | 0} / ${a})`;
+function canvasRenderer(canvas: HTMLCanvasElement): Renderer | null {
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) return null;
+  canvas.width = SMALL_WIDTH;
+  canvas.height = SMALL_HEIGHT;
+  return {
+    draw(cells, seconds) {
+      context.fillStyle = css(average(cells), 1);
+      context.fillRect(0, 0, SMALL_WIDTH, SMALL_HEIGHT);
+      const side = Math.max(SMALL_WIDTH, SMALL_HEIGHT);
+      blobsAt(seconds).forEach(([bx, by, reach], i) => {
+        const x = bx * SMALL_WIDTH;
+        const y = by * SMALL_HEIGHT;
+        const color = cells[i]!;
+        const gradient = context.createRadialGradient(x, y, 0, x, y, reach * side);
+        gradient.addColorStop(0, css(color, 0.9));
+        gradient.addColorStop(0.55, css(color, 0.35));
+        gradient.addColorStop(1, css(color, 0));
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, SMALL_WIDTH, SMALL_HEIGHT);
+      });
+    },
+    dispose() {},
   };
-  if (typeof requestIdleCallback === 'function') {
-    requestIdleCallback(run, { timeout: 600 });
-  } else {
-    setTimeout(run, 120);
-  }
-}
-
-function initialTrioFor(artworkUrl: string | null, threshold: number): BackdropTrio {
-  return cachedBackdropTrio(artworkUrl, threshold) ?? trioFromCells(cachedMeshPalette(artworkUrl));
 }
 
 /**
- * The full-screen player's background: a lightweight CSS gradient while the
- * pill expands, then a slow, deeply blurred Apple TV-style WebGL backdrop that
- * tracks either the static cover or the live moving Canvas video, tunable via DevMenu.
+ * The full-screen player's background: the artwork's colours as a slowly
+ * drifting mesh gradient (report §7, "the artwork, blurred and animated").
+ * It moves only while the music plays and motion is allowed, cross-fades to
+ * each new track's colours, and draws nothing while the tab is hidden.
  */
-export function MeshBackdrop({
-  artworkUrl,
-  motionVideo = null,
-  playing,
-  active = true,
-  paused = false,
-}: {
-  artworkUrl: string | null;
-  /** Playing Motion Artwork (Canvas) video element to sample live colours from. */
-  motionVideo?: HTMLVideoElement | null;
-  playing: boolean;
-  /** Activates the WebGL shader and fades it in (defer until after expand settles). */
-  active?: boolean;
-  paused?: boolean;
-}) {
-  const shaderHostRef = useRef<HTMLDivElement>(null);
+export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | null; playing: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
   const still = useReducedMotion();
-  const animate = active && playing && !still && !paused;
-  const animateRef = useRef(animate);
-  animateRef.current = animate;
-
-  const motionVideoRef = useRef<HTMLVideoElement | null>(motionVideo);
-  motionVideoRef.current = motionVideo;
-
-  const pastelThreshold = useBackdropDev((s) => s.params.pastelThreshold);
-  const [cssTrio, setCssTrio] = useState<BackdropTrio>(() => initialTrioFor(artworkUrl, pastelThreshold));
+  const animate = playing && !still;
+  // A lost WebGL context remounts the canvas, which starts over with a fresh one.
   const [generation, setGeneration] = useState(0);
-  const [shaderVisible, setShaderVisible] = useState(false);
+  const [fallback, setFallback] = useState(false);
+  // Kept outside React: the frame loop reads and writes these.
+  const state = useRef({ from: FALLBACK, to: FALLBACK, fadeStart: -Infinity, seconds: 0, wake: () => {} });
 
-  const initialTrio = initialTrioFor(artworkUrl, pastelThreshold);
-  const state = useRef<{
-    current: BackdropTrio;
-    target: BackdropTrio;
-    cover: BackdropTrio;
-    source: 'cover' | 'canvas';
-    hasTrack: boolean;
-    wake: () => void;
-    dirty: boolean;
-  }>({
-    current: initialTrio,
-    target: initialTrio,
-    cover: initialTrio,
-    source: 'cover',
-    hasTrack: cachedBackdropTrio(artworkUrl, pastelThreshold) !== null,
-    wake: () => {},
-    dirty: false,
-  });
-
-  // Extract the reduced, properly saturated Apple TV trio for the static cover.
   useEffect(() => {
-    if (!artworkUrl) {
-      setCssTrio(FALLBACK_TRIO);
-      state.current.cover = FALLBACK_TRIO;
-      state.current.target = FALLBACK_TRIO;
-      state.current.source = 'cover';
-      useBackdropDev.getState().setLiveStatus(FALLBACK_TRIO, 'cover');
-      state.current.wake();
-      return;
-    }
+    if (!artworkUrl) return;
     let live = true;
-    const apply = (next: BackdropTrio) => {
-      if (!live) return;
-      setCssTrio(next);
-      const s = state.current;
-      s.cover = next;
-      if (!s.hasTrack) {
-        s.current = next;
-        s.hasTrack = true;
-      }
-      if (s.source !== 'canvas' || !motionVideoRef.current || !useBackdropDev.getState().params.followCanvas) {
-        s.target = next;
-        s.source = 'cover';
-        useBackdropDev.getState().setLiveStatus(next, 'cover');
-      }
-      s.dirty = true;
-      s.wake();
-    };
-    const cached = cachedBackdropTrio(artworkUrl, pastelThreshold);
-    if (cached) {
-      apply(cached);
-    } else {
-      void loadBackdropTrio(artworkUrl, pastelThreshold)
-        .then(apply)
-        .catch(() => {
-          if (live) apply(trioFromCells(cachedMeshPalette(artworkUrl)));
-        });
-    }
+    meshPalette(artworkUrl)
+      .then((cells) => {
+        if (!live) return;
+        const s = state.current;
+        const now = performance.now();
+        // The first colours show at once; later tracks cross-fade from whatever is on screen.
+        s.from = s.fadeStart === -Infinity ? cells : mix(s.from, s.to, Math.min(1, (now - s.fadeStart) / FADE_MS));
+        s.to = cells;
+        s.fadeStart = now;
+        s.wake();
+      })
+      .catch(() => {
+        // An unreadable image keeps the colours already showing.
+      });
     return () => {
       live = false;
     };
-  }, [artworkUrl, pastelThreshold]);
+  }, [artworkUrl]);
 
-  // Wake immediately when a Canvas video attaches/detaches or playback resumes.
   useEffect(() => {
-    if (!motionVideo) {
-      const s = state.current;
-      if (s.source === 'canvas') {
-        s.source = 'cover';
-        s.target = s.cover;
-        useBackdropDev.getState().setLiveStatus(s.cover, 'cover');
-      }
-    }
-    state.current.dirty = true;
-    state.current.wake();
-  }, [animate, motionVideo]);
-
-  // Attach and fade in the WebGL shader only once `active` becomes true (after expand settles).
-  useLayoutEffect(() => {
-    if (!active) {
-      setShaderVisible(false);
+    const el = canvas.current;
+    if (!el) return;
+    const renderer = fallback ? canvasRenderer(el) : webglRenderer(el);
+    if (!renderer) {
+      // No WebGL, or a shader it won't compile: a fresh canvas for the 2D version.
+      if (!fallback) setFallback(true);
       return;
     }
-    const host = shaderHostRef.current;
-    if (!host) return;
-    const gpu = ensureSharedShader();
-    if (!gpu) return;
-    if (gpu.canvas.parentElement !== host) host.append(gpu.canvas);
-
-    const scratch = document.createElement('canvas');
-    const syncSize = (w: number, h: number, resScale: number) => {
-      if (w <= 0 || h <= 0) return;
-      if (w === gpu.lastWidth && h === gpu.lastHeight && resScale === gpu.lastResScale) return;
-      gpu.renderer.resize(w, h, resScale);
-      gpu.lastWidth = w;
-      gpu.lastHeight = h;
-      gpu.lastResScale = resScale;
-    };
-
     const s = state.current;
-    const initParams = useBackdropDev.getState().params;
-    syncSize(host.clientWidth || window.innerWidth, host.clientHeight || window.innerHeight, initParams.resScale);
-    gpu.renderer.draw(gpu.seconds, s.current, initParams);
-
-    let revealRaf = requestAnimationFrame(() => setShaderVisible(true));
     let frame = 0;
     let last = performance.now();
     let drawn = -Infinity;
-    let lastSample = -Infinity;
-
     const tick = (now: number) => {
       frame = 0;
-      if (document.hidden) return;
-      const params = useBackdropDev.getState().params;
-      const running = animateRef.current;
-      const dt = Math.min(now - last, 100) / 1000;
+      if (animate) s.seconds += Math.min(now - last, 100) / 1000;
       last = now;
-      if (running) gpu.seconds += dt * params.speed;
-
-      // Sample live moving album cover (Canvas video) colour when available & enabled.
-      const vid = motionVideoRef.current;
-      if (params.followCanvas && vid && vid.readyState >= 2 && vid.videoWidth > 0) {
-        if (now - lastSample >= params.canvasSampleMs) {
-          lastSample = now;
-          const sampled = trioFromVideo(vid, scratch, params.pastelThreshold);
-          if (sampled) {
-            s.target = sampled;
-            s.source = 'canvas';
-            useBackdropDev.getState().setLiveStatus(sampled, 'canvas');
-          }
-        }
-      } else if (s.source === 'canvas') {
-        s.source = 'cover';
-        s.target = s.cover;
-        useBackdropDev.getState().setLiveStatus(s.cover, 'cover');
-      }
-
-      // Smooth exponential colour glide between static covers or live Canvas frames.
-      const dist = trioDist(s.current, s.target);
-      if (dist > 0.0015) {
-        const k = Math.min(1, 1 - Math.exp(-Math.max(dt, 0.016) * params.colorSmooth));
-        s.current = {
-          deep: lerpVec3(s.current.deep, s.target.deep, k),
-          prim: lerpVec3(s.current.prim, s.target.prim, k),
-          acc: lerpVec3(s.current.acc, s.target.acc, k),
-        };
-      } else if (dist > 0) {
-        s.current = s.target;
-      }
-
-      const frameMs = 1000 / Math.max(10, params.fpsCap);
-      const needsMore = running || dist > 0.0015 || (params.followCanvas && !!vid && running);
-      if (s.dirty || now - drawn >= frameMs - 1) {
-        s.dirty = false;
+      const fade = Math.min(1, (now - s.fadeStart) / FADE_MS);
+      if (now - drawn >= FRAME_MS - 1) {
         drawn = now;
-        syncSize(host.clientWidth || window.innerWidth, host.clientHeight || window.innerHeight, params.resScale);
-        gpu.renderer.draw(gpu.seconds, s.current, params);
+        // Ease out, so the old colours let go quickly and the new ones settle.
+        renderer.draw(fade < 1 ? mix(s.from, s.to, 1 - (1 - fade) ** 3) : s.to, s.seconds);
       }
-      if (needsMore) frame = requestAnimationFrame(tick);
+      if (animate || fade < 1) frame = requestAnimationFrame(tick);
     };
-
     s.wake = () => {
-      if (!frame && !document.hidden) {
+      if (!frame) {
         last = performance.now();
         frame = requestAnimationFrame(tick);
       }
     };
-
-    // React immediately to any DevMenu slider or toggle change without re-rendering React.
-    const unsubDev = useBackdropDev.subscribe((next, prev) => {
-      if (next.params !== prev.params) {
-        if (!next.params.followCanvas && s.source === 'canvas') {
-          s.source = 'cover';
-          s.target = s.cover;
-          useBackdropDev.getState().setLiveStatus(s.cover, 'cover');
-        }
-        s.dirty = true;
-        s.wake();
-      }
-    });
-
-    const onVisibility = () => {
-      if (!document.hidden && (animateRef.current || trioDist(s.current, s.target) > 0.0015)) s.wake();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-
-    const resized = new ResizeObserver((entries) => {
-      const box = entries[0]?.contentRect;
-      if (!box || box.width <= 0 || box.height <= 0) return;
-      const params = useBackdropDev.getState().params;
-      syncSize(Math.round(box.width), Math.round(box.height), params.resScale);
-      gpu.renderer.draw(gpu.seconds, s.current, params);
-    });
-    resized.observe(host);
-
+    // A paused mesh still has to follow the window's size.
+    const resized = new ResizeObserver(() => s.wake());
+    resized.observe(el);
     const lost = (e: Event) => {
       e.preventDefault();
-      if (shared === gpu) {
-        gpu.renderer.dispose();
-        shared = null;
-      }
       setGeneration((g) => g + 1);
     };
-    gpu.canvas.addEventListener('webglcontextlost', lost);
+    el.addEventListener('webglcontextlost', lost);
     s.wake();
-
     return () => {
-      cancelAnimationFrame(revealRaf);
       cancelAnimationFrame(frame);
-      unsubDev();
-      document.removeEventListener('visibilitychange', onVisibility);
       resized.disconnect();
-      gpu.canvas.removeEventListener('webglcontextlost', lost);
-      if (gpu.canvas.parentElement === host) gpu.canvas.remove();
+      el.removeEventListener('webglcontextlost', lost);
+      renderer.dispose();
       s.wake = () => {};
     };
-  }, [active, generation]);
+  }, [animate, generation, fallback]);
 
   return (
-    <div
-      className="absolute inset-0 -z-1 overflow-hidden bg-[#18181f]"
-      style={{ background: cssBaseGradient(cssTrio) }}
-      aria-hidden="true"
-    >
-      <div
-        ref={shaderHostRef}
-        className={`absolute inset-0 transition-opacity duration-700 ease-out ${shaderVisible ? 'opacity-100' : 'opacity-0'}`}
-      />
+    <div className={backdrop} aria-hidden="true" data-fallback={fallback || undefined}>
+      {/* Drawn at the screen's size by WebGL; the 2D fallback is a 64×40 canvas stretched. */}
+      <canvas key={`${generation}-${fallback}`} ref={canvas} className="absolute inset-0 size-full" />
     </div>
   );
 }

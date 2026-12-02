@@ -12,26 +12,10 @@ const nativeHls = () => document.createElement('video').canPlayType('application
  * second rendition is tried once when the first won't. [playing] false holds
  * it on its frame, as the music is paused.
  */
-export function MotionArtwork({
-  motion,
-  className,
-  playing = true,
-  onVideoChange,
-}: {
-  motion: AppleMotion;
-  className?: string;
-  playing?: boolean;
-  onVideoChange?: (el: HTMLVideoElement | null) => void;
-}) {
+export function MotionArtwork({ motion, className, playing = true }: { motion: AppleMotion; className?: string; playing?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const [url, setUrl] = useState(motion.url);
   const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    const el = video.current;
-    onVideoChange?.(el);
-    return () => onVideoChange?.(null);
-  }, [onVideoChange, url]);
 
   useEffect(() => {
     setUrl(motion.url);
@@ -86,7 +70,6 @@ export function MotionArtwork({
     <video
       ref={video}
       className={className}
-      crossOrigin="anonymous"
       data-ready={ready || undefined}
       muted
       loop
