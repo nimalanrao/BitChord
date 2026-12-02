@@ -149,8 +149,7 @@ export function Lcd() {
           <Maximize2 size={14} strokeWidth={2.25} />
         </span>
       </button>
-      {/* Over the seek line, the names soften into the background so the times can sit over them. */}
-      <div className="flex min-w-0 flex-col transition-[filter,opacity] group-has-[[data-scrubber]:hover]/lcd:opacity-30 group-has-[[data-scrubber]:hover]/lcd:blur-[3px] group-has-[[data-dragging]]/lcd:opacity-30 group-has-[[data-dragging]]/lcd:blur-[3px]">
+      <div className="flex min-w-0 flex-col">
         {title ? (
           // The song's name opens its album; an explicit song carries the E after it.
           <div className="flex min-w-0 items-center">
@@ -174,23 +173,19 @@ export function Lcd() {
           </span>
         )}
       </div>
-      <Progress video={video} />
+      <Progress />
     </div>
   );
 }
 
-// Elapsed and remaining, over the line's two ends while the pointer is on it.
-const time =
-  'pointer-events-none absolute bottom-[11px] type-[600_11px/13px] tabular-nums text-primary opacity-0 transition-opacity group-hover/scrub:opacity-100 group-data-dragging/scrub:opacity-100';
-
 /**
- * Elapsed time as a 2px line along the LCD's bottom (report §1). Hovering
- * shows the times; pressing or dragging on the line seeks.
+ * Elapsed time as a 2px line along the LCD's bottom (report §1).
+ * Pressing or dragging on the line seeks.
  */
-function Progress({ video }: { video: boolean }) {
+function Progress() {
   // Pause the miniplayer's rAF scrubber while the full-screen player is open; resume as soon as it starts closing.
   const fullScreenOpen = useUi((s) => s.fullScreenPhase === 'open');
-  const { bar, elapsed, remaining, dragging, handlers } = useScrubber(fullScreenOpen);
+  const { bar, dragging, handlers } = useScrubber(fullScreenOpen);
   return (
     // The hit area: taller than the 2px line it carries.
     <div
@@ -199,8 +194,6 @@ function Progress({ video }: { video: boolean }) {
       data-dragging={dragging || undefined}
       {...handlers}
     >
-      <span ref={elapsed} className={`${time} ${video ? 'left-[68px]' : 'left-[42px]'}`} />
-      <span ref={remaining} className={`${time} right-0`} />
       <div
         className="absolute inset-x-0 bottom-1.5 h-0.5 overflow-hidden rounded-[1px] bg-quaternary transition-[height,left,right] duration-100 ease-in group-hover/scrub:bottom-[5px] group-hover/scrub:h-1 group-data-dragging/scrub:bottom-[5px] group-data-dragging/scrub:h-1"
         aria-hidden="true"
