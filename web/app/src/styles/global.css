@@ -56,8 +56,10 @@
   --animate-shuffle-head-b: shuffle-head 0.32s var(--spring-soft) 0.17s both;
   --animate-repeat-spin: repeat-spin 0.46s var(--spring-soft) both;
   --animate-repeat-one: repeat-one 0.44s var(--spring-hero) both;
-  --animate-star-pop: star-pop 0.44s var(--spring-hero) both;
-  --animate-star-unpop: star-unpop 0.28s var(--spring-soft) both;
+  --animate-star-pop: star-pop 0.48s var(--spring-hero) both;
+  --animate-star-unpop: star-unpop 0.3s var(--spring-soft) both;
+  --animate-lyrics-pop: lyrics-pop 0.42s var(--spring-hero) both;
+  --animate-queue-pop: queue-pop 0.38s var(--spring-soft) both;
 
   @keyframes menu-in {
     from {
@@ -202,10 +204,10 @@
   }
   @keyframes star-pop {
     0% {
-      transform: scale(0.65) rotate(-14deg);
+      transform: scale(0.6) rotate(-72deg);
     }
-    45% {
-      transform: scale(1.26) rotate(8deg);
+    50% {
+      transform: scale(1.22) rotate(12deg);
     }
     100% {
       transform: scale(1) rotate(0deg);
@@ -213,10 +215,32 @@
   }
   @keyframes star-unpop {
     0% {
-      transform: scale(0.8);
+      transform: scale(0.84) rotate(22deg);
     }
     100% {
-      transform: scale(1);
+      transform: scale(1) rotate(0deg);
+    }
+  }
+  @keyframes lyrics-pop {
+    0% {
+      transform: scale(0.72) translateY(2px) rotate(-10deg);
+    }
+    48% {
+      transform: scale(1.16) translateY(-1.5px) rotate(5deg);
+    }
+    100% {
+      transform: scale(1) translateY(0) rotate(0deg);
+    }
+  }
+  @keyframes queue-pop {
+    0% {
+      transform: scale(0.8) translateY(2px);
+    }
+    48% {
+      transform: scale(1.14) translateY(-1.5px);
+    }
+    100% {
+      transform: scale(1) translateY(0);
     }
   }
   @keyframes pill-catch {

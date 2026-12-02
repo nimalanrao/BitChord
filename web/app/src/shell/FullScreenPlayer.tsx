@@ -283,6 +283,8 @@ export function FullScreenPlayer() {
   const video = useHasVideo(nowPlaying?.videoId);
   const [idle, setIdle] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
+  const [lyricsPulse, setLyricsPulse] = useState(0);
+  const [queuePulse, setQueuePulse] = useState(0);
   const [settled, setSettled] = useState(false);
   const [blurReady, setBlurReady] = useState(false);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -748,16 +750,7 @@ export function FullScreenPlayer() {
         )}
       </div>
 
-      <button
-        data-fs-corner
-        className={`${corner} bottom-5 left-5 aria-pressed:text-primary`}
-        aria-label="Lyrics"
-        aria-pressed={showLyrics}
-        onClick={() => togglePanel('lyrics')}
-      >
-        {showLyrics ? <LyricsActiveIcon size={18} /> : <LyricsIcon size={18} />}
-      </button>
-      {/* Volume on the left (slider opens to its left), Up Next on the right. */}
+      {/* Volume (slider opens to its left), Lyrics, and Up Next on the bottom-right. */}
       <div
         data-fs-corner
         className={`group/actions absolute right-5 bottom-5 z-1 flex items-center gap-1 [--volume-gap:36px] transition-opacity duration-300${hidden}`}
@@ -772,11 +765,29 @@ export function FullScreenPlayer() {
         </div>
         <button
           className={`${chromeButton} aria-pressed:text-primary`}
+          aria-label="Lyrics"
+          aria-pressed={showLyrics}
+          onClick={() => {
+            setLyricsPulse((n) => n + 1);
+            togglePanel('lyrics');
+          }}
+        >
+          <span key={lyricsPulse} className={lyricsPulse > 0 ? 'inline-flex animate-lyrics-pop motion-reduce:animate-none' : 'inline-flex'}>
+            {showLyrics ? <LyricsActiveIcon size={18} /> : <LyricsIcon size={18} />}
+          </span>
+        </button>
+        <button
+          className={`${chromeButton} aria-pressed:text-primary`}
           aria-label="Up Next"
           aria-pressed={showQueue}
-          onClick={() => togglePanel('queue')}
+          onClick={() => {
+            setQueuePulse((n) => n + 1);
+            togglePanel('queue');
+          }}
         >
-          <UpNextIcon size={18} />
+          <span key={queuePulse} className={queuePulse > 0 ? 'inline-flex animate-queue-pop motion-reduce:animate-none' : 'inline-flex'}>
+            <UpNextIcon size={18} />
+          </span>
         </button>
       </div>
       </div>
