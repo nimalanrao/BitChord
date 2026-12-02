@@ -325,7 +325,7 @@ export function FullScreenPlayer() {
         root.style.willChange = 'clip-path, opacity';
         const nextAnims: Animation[] = [];
         const clipAnim = runAnim(root, [{ clipPath: fromClip }, { clipPath: OPEN_CLIP }], {
-          duration: 420,
+          duration: 460,
           easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
         });
         if (clipAnim) nextAnims.push(clipAnim);
@@ -407,8 +407,8 @@ export function FullScreenPlayer() {
           fill: 'forwards',
         });
         const opacityAnim = runAnim(root, [{ opacity: cur.opacity }, { opacity: 0 }], {
-          duration: 140,
-          delay: 280,
+          duration: 70,
+          delay: 345,
           easing: 'ease-out',
           fill: 'forwards',
         });
@@ -572,7 +572,11 @@ export function FullScreenPlayer() {
         onPointerDown={wake}
         onKeyDown={wake}
       >
-      <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing} />
+      <div data-fs-mesh className="pointer-events-none absolute inset-0">
+        <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing} />
+      </div>
+      {/* Frosted glass morph shell: matches the miniplayer on frame 0 and melts into the mesh as it expands. */}
+      <div data-fs-glass className="glass-pill pointer-events-none absolute inset-0" aria-hidden="true" />
       {theater && (
         <div className="pointer-events-none absolute inset-0 animate-fade-in bg-black">
           <VideoSurface fit="contain" className="size-full" />

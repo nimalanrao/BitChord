@@ -85,19 +85,21 @@ export function PlayerBar() {
     if (fullScreenPhase === 'opening') {
       setCatching(false);
       setContentHidden(true);
+      setHidden(true);
     } else if (fullScreenPhase === 'open') {
       setCatching(false);
       setContentHidden(true);
       setHidden(true);
     } else if (fullScreenPhase === 'closing') {
       setContentHidden(true);
+      setHidden(true);
       timerRef.current = setTimeout(() => {
         setHidden(false);
         setCatching(true);
         revealRafRef.current = requestAnimationFrame(() => {
           setContentHidden(false);
         });
-      }, 280);
+      }, 345);
     } else if (fullScreenPhase === 'closed') {
       setHidden(false);
       setContentHidden(false);

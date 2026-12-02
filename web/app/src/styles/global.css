@@ -544,6 +544,34 @@
   }
 
   /* Full-screen player enter and exit transitions. */
+  [data-fs-phase='entering'] [data-fs-mesh] {
+    opacity: 0;
+    transition: none !important;
+  }
+  [data-fs-phase='entering'] [data-fs-glass] {
+    opacity: 1;
+    visibility: visible;
+    transition: none !important;
+  }
+  [data-fs-phase='open'] [data-fs-mesh] {
+    opacity: 1;
+    transition: opacity 0.28s ease-out;
+  }
+  [data-fs-phase='open'] [data-fs-glass] {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.24s ease-out, visibility 0s linear 0.24s;
+  }
+  [data-fs-phase='closing'] [data-fs-mesh] {
+    opacity: 0;
+    transition: opacity 0.22s ease-in 0.1s;
+  }
+  [data-fs-phase='closing'] [data-fs-glass] {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.22s ease-out 0.1s, visibility 0s linear 0s;
+  }
+
   [data-fs-phase='entering'] [data-fs-controls],
   [data-fs-phase='entering'] [data-fs-column],
   [data-fs-phase='entering'] [data-fs-corner] {
