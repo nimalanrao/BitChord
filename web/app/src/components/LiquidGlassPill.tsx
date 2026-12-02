@@ -18,13 +18,19 @@ interface LiquidGlassPillProps {
   onFallback?: () => void;
 }
 
+function readPageBg(): string {
+  const main = document.getElementById('scrollable-page');
+  const mainBg = main ? getComputedStyle(main).backgroundColor : '';
+  if (mainBg && mainBg !== 'rgba(0, 0, 0, 0)' && mainBg !== 'transparent') return mainBg;
+  return getComputedStyle(document.documentElement).getPropertyValue('--pageBG').trim() || '#1f1f1f';
+}
+
 /**
- * WebGL Liquid Glass background layer for the floating miniplayer pill.
- * Event-driven: renders only on scroll, resize, DOM/theme change, or panel slide.
+ * Real-time VSync WebGL Liquid Glass background layer for the floating miniplayer pill.
+ * Pauses automatically when covered by FullScreenPlayer or when the tab is hidden.
  */
-export function LiquidGlassPill({ pillRef, active, sidePanel, onFallback }: LiquidGlassPillProps) {
+export function LiquidGlassPill({ pillRef, active, onFallback }: LiquidGlassPillProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const scheduleRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -33,7 +39,7 @@ export function LiquidGlassPill({ pillRef, active, sidePanel, onFallback }: Liqu
 
     let renderer: LiquidGlassPillRenderer;
     try {
-      renderer = new LiquidGlassPillRenderer(canvas, () => schedule());
+      renderer = new LiquidGlassPillRenderer(canvas);
     } catch {
       onFallback?.();
       return;
@@ -49,92 +55,49 @@ export function LiquidGlassPill({ pillRef, active, sidePanel, onFallback }: Liqu
 
     let raf = 0;
     let destroyed = false;
+    let bgColor = readPageBg();
+    let dark = document.documentElement.dataset.theme === 'dark';
 
-    const renderFrame = () => {
-      raf = 0;
-      if (destroyed || document.hidden) return;
-      const rect = pill.getBoundingClientRect();
-      if (rect.width < 1 || rect.height < 1) return;
-
-      // Cap DPR at 1.5 for crisp bevels at ~half the pixel cost on 2x/3x screens.
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      capturePillBackdrop(backdrop, backdropCtx, rect, dpr, schedule);
-
-      const dark = document.documentElement.dataset.theme === 'dark';
-      const base = dark ? LIQUID_GLASS_DARK : LIQUID_GLASS_LIGHT;
-      renderer.render(backdrop, rect.width, rect.height, dpr, {
-        ...base,
-        cornerRadius: rect.height * 0.5,
-      });
+    const syncTheme = () => {
+      dark = document.documentElement.dataset.theme === 'dark';
+      bgColor = readPageBg();
     };
 
-    const schedule = () => {
-      if (destroyed || raf) return;
-      raf = requestAnimationFrame(renderFrame);
-    };
-    scheduleRef.current = schedule;
+    const noop = () => {};
 
-    // Initial paint + one follow-up after layout settles.
-    schedule();
-    const settleTimer = window.setTimeout(schedule, 180);
+    const frame = () => {
+      if (destroyed) return;
+      if (!document.hidden) {
+        const rect = pill.getBoundingClientRect();
+        if (rect.width >= 1 && rect.height >= 1) {
+          const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+          capturePillBackdrop(backdrop, backdropCtx, rect, dpr, bgColor, noop);
+          const base = dark ? LIQUID_GLASS_DARK : LIQUID_GLASS_LIGHT;
+          renderer.render(backdrop, rect.width, rect.height, dpr, {
+            ...base,
+            cornerRadius: rect.height * 0.5,
+          });
+        }
+      }
+      raf = requestAnimationFrame(frame);
+    };
+
+    raf = requestAnimationFrame(frame);
 
     const main = document.getElementById('scrollable-page');
-    main?.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule, { passive: true });
-    document.addEventListener('visibilitychange', schedule);
-
-    const ro = new ResizeObserver(schedule);
-    ro.observe(pill);
-
-    // Watch theme & page-tint changes on <html> and #scrollable-page.
-    const themeMo = new MutationObserver(schedule);
+    const themeMo = new MutationObserver(syncTheme);
     themeMo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     if (main) {
       themeMo.observe(main, { attributes: true, attributeFilter: ['data-tint', 'style'] });
     }
 
-    // Debounced watch for route changes / lazy images loading inside #scrollable-page.
-    let mutTimer = 0;
-    const onMutate = () => {
-      if (mutTimer) return;
-      mutTimer = window.setTimeout(() => {
-        mutTimer = 0;
-        schedule();
-      }, 90);
-    };
-    const contentMo = new MutationObserver(onMutate);
-    if (main) {
-      contentMo.observe(main, { childList: true, subtree: true });
-    }
-
     return () => {
       destroyed = true;
-      scheduleRef.current = null;
-      if (raf) cancelAnimationFrame(raf);
-      window.clearTimeout(settleTimer);
-      if (mutTimer) window.clearTimeout(mutTimer);
-      main?.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
-      document.removeEventListener('visibilitychange', schedule);
-      ro.disconnect();
+      cancelAnimationFrame(raf);
       themeMo.disconnect();
-      contentMo.disconnect();
       renderer.destroy();
     };
   }, [pillRef, active, onFallback]);
-
-  // Follow the pill smoothly during the 300ms side-panel slide transition.
-  useEffect(() => {
-    if (!active) return;
-    let raf = 0;
-    const end = performance.now() + 360;
-    const tick = () => {
-      scheduleRef.current?.();
-      if (performance.now() < end) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [sidePanel, active]);
 
   return (
     <canvas

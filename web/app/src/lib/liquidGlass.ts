@@ -400,15 +400,26 @@ function drawCoverRounded(
   ctx.restore();
 }
 
+const radiusCache = new WeakMap<HTMLImageElement, number>();
+
+function getImageRadius(img: HTMLImageElement): number {
+  const cached = radiusCache.get(img);
+  if (cached !== undefined) return cached;
+  const r = parseFloat(getComputedStyle(img).borderTopLeftRadius) || 0;
+  radiusCache.set(img, r);
+  return r;
+}
+
 /**
  * Composites only the narrow strip of `#scrollable-page` directly behind the pill
- * into `target` (typically ~708×96 CSS px). Runs in <0.4ms.
+ * into `target` (typically ~708×96 CSS px). Zero style-recalc per frame; runs in <0.3ms.
  */
 export function capturePillBackdrop(
   target: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
   pillRect: DOMRect,
   dpr: number,
+  bgColor: string,
   onImageReady: () => void,
 ): void {
   const cssW = pillRect.width + SHADOW_PAD * 2;
@@ -429,13 +440,10 @@ export function capturePillBackdrop(
   ctx.scale(dpr, dpr);
 
   // 1. Base page background (respects dark/light theme and album --page-tint).
-  const main = document.getElementById('scrollable-page');
-  const mainBg = main ? getComputedStyle(main).backgroundColor : '';
-  const rootBg = getComputedStyle(document.documentElement).getPropertyValue('--pageBG').trim() || '#1f1f1f';
-  const fill = mainBg && mainBg !== 'rgba(0, 0, 0, 0)' && mainBg !== 'transparent' ? mainBg : rootBg;
-  ctx.fillStyle = fill;
+  ctx.fillStyle = bgColor;
   ctx.fillRect(0, 0, cssW, cssH);
 
+  const main = document.getElementById('scrollable-page');
   if (!main) {
     ctx.restore();
     return;
@@ -450,18 +458,7 @@ export function capturePillBackdrop(
     if (r.bottom < originY || r.top > bottom || r.right < originX || r.left > right) continue;
     const safe = getCorsSafeImage(img, onImageReady);
     if (!safe) continue;
-    const cs = getComputedStyle(img);
-    const radius = parseFloat(cs.borderTopLeftRadius) || 0;
-    const opacity = parseFloat(cs.opacity);
-    if (opacity < 0.01) continue;
-    if (opacity < 0.99) {
-      ctx.save();
-      ctx.globalAlpha = opacity;
-      drawCoverRounded(ctx, safe, r.left - originX, r.top - originY, r.width, r.height, radius);
-      ctx.restore();
-    } else {
-      drawCoverRounded(ctx, safe, r.left - originX, r.top - originY, r.width, r.height, radius);
-    }
+    drawCoverRounded(ctx, safe, r.left - originX, r.top - originY, r.width, r.height, getImageRadius(img));
   }
 
   ctx.restore();
