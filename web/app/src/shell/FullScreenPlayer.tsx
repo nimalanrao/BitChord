@@ -439,8 +439,8 @@ export function FullScreenPlayer() {
     const root = rootRef.current;
     if (!root || fullScreenPhase !== 'open') return;
     const transition = modalOpen
-      ? 'transform 0.48s var(--spring-envelope), opacity 0.32s ease-out'
-      : 'transform 0.42s var(--spring-soft), opacity 0.32s ease-out';
+      ? 'transform 0.48s var(--spring-envelope), opacity 0.32s ease-out, border-radius 0.48s cubic-bezier(0.22, 1, 0.36, 1)'
+      : 'transform 0.42s var(--spring-soft), opacity 0.32s ease-out, border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1)';
     const transform = modalOpen ? 'translate3d(0, 0, 0) scale(0.92)' : 'translate3d(0, 0, 0) scale(1)';
     const opacity = modalOpen ? '0.72' : '1';
     const radius = modalOpen ? '22px' : '0px';

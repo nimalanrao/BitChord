@@ -55,27 +55,42 @@ export function AppShell() {
   const canvasRef = useRef<HTMLDivElement>(null);
   const depthRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    let clearBgTimer: ReturnType<typeof setTimeout> | null = null;
     const apply = (phase: string, modalDepth: number) => {
       const canvas = canvasRef.current;
       const depth = depthRef.current;
       if (!canvas || !depth) return;
+      if (clearBgTimer) {
+        clearTimeout(clearBgTimer);
+        clearBgTimer = null;
+      }
       const pushedBack = phase === 'open' || modalDepth > 0;
-      const depthActive = phase !== 'closed' || modalDepth > 0;
-      canvas.classList.toggle('bg-black', depthActive);
+      if (pushedBack || phase !== 'closed') {
+        canvas.classList.add('bg-black');
+      } else {
+        clearBgTimer = setTimeout(() => {
+          canvas.classList.remove('bg-black');
+          clearBgTimer = null;
+        }, 430);
+      }
       depth.style.transition = pushedBack
-        ? 'transform 0.48s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s ease-out'
-        : 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease-out';
+        ? 'transform 0.48s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s ease-out, border-radius 0.48s cubic-bezier(0.22, 1, 0.36, 1)'
+        : 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease-out, border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1)';
       depth.style.transform = pushedBack ? 'translate3d(0, 0, 0) scale(0.92)' : 'translate3d(0, 0, 0) scale(1)';
       depth.style.opacity = pushedBack ? '0.55' : '1';
-      depth.style.borderRadius = depthActive ? '22px' : '0px';
+      depth.style.borderRadius = pushedBack ? '22px' : '0px';
     };
     const init = useUi.getState();
     apply(init.fullScreenPhase, init.modalDepth);
-    return useUi.subscribe((s, prev) => {
+    const unsub = useUi.subscribe((s, prev) => {
       if (s.fullScreenPhase !== prev.fullScreenPhase || s.modalDepth !== prev.modalDepth) {
         apply(s.fullScreenPhase, s.modalDepth);
       }
     });
+    return () => {
+      unsub();
+      if (clearBgTimer) clearTimeout(clearBgTimer);
+    };
   }, []);
 
   let banner = null;
