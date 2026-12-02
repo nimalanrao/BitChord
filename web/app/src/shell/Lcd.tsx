@@ -174,7 +174,7 @@ export function Lcd() {
           </span>
         )}
       </div>
-      <Progress />
+      <Progress video={video} />
     </div>
   );
 }
@@ -187,7 +187,7 @@ const time =
  * Elapsed time as a 2px line along the LCD's bottom (report §1). Hovering
  * shows the times; pressing or dragging on the line seeks.
  */
-function Progress() {
+function Progress({ video }: { video: boolean }) {
   // Pause the miniplayer's rAF scrubber while the full-screen player is open; resume as soon as it starts closing.
   const fullScreenOpen = useUi((s) => s.fullScreenPhase === 'open');
   const { bar, elapsed, remaining, dragging, handlers } = useScrubber(fullScreenOpen);
@@ -199,7 +199,7 @@ function Progress() {
       data-dragging={dragging || undefined}
       {...handlers}
     >
-      <span ref={elapsed} className={`${time} left-0`} />
+      <span ref={elapsed} className={`${time} ${video ? 'left-[68px]' : 'left-[42px]'}`} />
       <span ref={remaining} className={`${time} right-0`} />
       <div
         className="absolute inset-x-0 bottom-1.5 h-0.5 overflow-hidden rounded-[1px] bg-quaternary transition-[height,left,right] duration-100 ease-in group-hover/scrub:bottom-[5px] group-hover/scrub:h-1 group-data-dragging/scrub:bottom-[5px] group-data-dragging/scrub:h-1"
