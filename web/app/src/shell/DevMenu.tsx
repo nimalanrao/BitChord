@@ -43,7 +43,7 @@ function SliderRow({
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.currentTarget.value))}
-        className="h-3.5 w-full cursor-pointer appearance-none bg-transparent [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-moz-range-track]:h-1 [&::-moz-range-track]:rounded-full [&::-moz-range-track]:bg-white/20 [&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-white/20 [&::-webkit-slider-thumb]:-mt-1 [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_1px_3px_#0008]"
+        className="h-3.5 w-full cursor-pointer appearance-none bg-transparent [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-moz-range-track]:h-1 [&::-moz-range-track]:rounded-pill [&::-moz-range-track]:bg-white/20 [&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:rounded-pill [&::-webkit-slider-runnable-track]:bg-white/20 [&::-webkit-slider-thumb]:-mt-1 [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_1px_3px_#0008]"
       />
     </label>
   );
@@ -122,7 +122,7 @@ export function DevMenu({ className = '' }: { className?: string }) {
         onClick={() => setOpen((o) => !o)}
         aria-pressed={open}
         title="Open Backdrop Dev Menu"
-        className={`absolute top-4 left-15 z-2 flex h-8 items-center gap-1.5 rounded-full bg-white/10 px-3 text-[12px] font-medium text-white/80 transition-colors hover:bg-white/20 hover:text-white aria-pressed:bg-white/25 aria-pressed:text-white [backdrop-filter:blur(16px)] ${className}`}
+        className={`absolute top-4 left-15 z-2 flex h-8 items-center gap-1.5 rounded-pill bg-white/10 px-3 text-[12px] font-medium text-white/80 transition-colors hover:bg-white/20 hover:text-white aria-pressed:bg-white/25 aria-pressed:text-white [backdrop-filter:blur(16px)] ${className}`}
       >
         <SlidersHorizontal size={13} />
         <span>Dev Menu</span>
@@ -162,7 +162,7 @@ export function DevMenu({ className = '' }: { className?: string }) {
               <GripHorizontal size={14} className="text-white/45" />
               <span>Dev Menu</span>
               <span
-                className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                className={`rounded-pill px-1.5 py-0.5 text-[10px] font-medium ${
                   liveSource === 'canvas' ? 'bg-green/25 text-green' : 'bg-white/10 text-white/65'
                 }`}
               >
@@ -174,7 +174,7 @@ export function DevMenu({ className = '' }: { className?: string }) {
                 type="button"
                 onClick={copySettings}
                 title="Copy settings JSON"
-                className="grid size-6 place-items-center rounded-md text-white/70 hover:bg-white/10 hover:text-white"
+                className="grid size-6 place-items-center rounded-[6px] text-white/70 hover:bg-white/10 hover:text-white"
               >
                 {copied ? <Check size={13} className="text-green" /> : <Copy size={13} />}
               </button>
@@ -182,7 +182,7 @@ export function DevMenu({ className = '' }: { className?: string }) {
                 type="button"
                 onClick={reset}
                 title="Reset defaults"
-                className="grid size-6 place-items-center rounded-md text-white/70 hover:bg-white/10 hover:text-white"
+                className="grid size-6 place-items-center rounded-[6px] text-white/70 hover:bg-white/10 hover:text-white"
               >
                 <RotateCcw size={13} />
               </button>
@@ -190,7 +190,7 @@ export function DevMenu({ className = '' }: { className?: string }) {
                 type="button"
                 onClick={() => setOpen(false)}
                 title="Close Dev Menu"
-                className="grid size-6 place-items-center rounded-md text-white/70 hover:bg-white/10 hover:text-white"
+                className="grid size-6 place-items-center rounded-[6px] text-white/70 hover:bg-white/10 hover:text-white"
               >
                 <X size={14} />
               </button>
@@ -209,7 +209,7 @@ export function DevMenu({ className = '' }: { className?: string }) {
               ).map(([label, col]) => {
                 const hex = toHex(col);
                 return (
-                  <div key={label} className="flex items-center gap-1.5 rounded-lg bg-white/5 px-1.5 py-1">
+                  <div key={label} className="flex items-center gap-1.5 rounded-[8px] bg-white/5 px-1.5 py-1">
                     <span className="size-4 flex-none rounded-full border border-white/25" style={{ backgroundColor: hex }} />
                     <div className="min-w-0 leading-tight">
                       <div className="text-[9px] text-white/50">{label}</div>
@@ -225,7 +225,7 @@ export function DevMenu({ className = '' }: { className?: string }) {
                   key={id}
                   type="button"
                   onClick={() => applyPreset(id as keyof typeof BACKDROP_PRESETS)}
-                  className="rounded-md bg-white/10 px-1.5 py-1 text-[10px] font-medium text-white/85 transition-colors hover:bg-white/20"
+                  className="rounded-[6px] bg-white/10 px-1.5 py-1 text-[10px] font-medium text-white/85 transition-colors hover:bg-white/20"
                 >
                   {preset.label}
                 </button>
