@@ -24,7 +24,7 @@ import { fadeForVolume, VolumeControl } from './VolumeControl';
 const control = 'grid place-items-center rounded-[6px] disabled:opacity-40';
 // Shuffle and repeat: secondary, and the key colour when on, as Apple's toggles.
 const toggle = `${control} size-7 text-secondary aria-pressed:text-key`;
-const transport = `${control} size-7 text-primary`;
+const transport = `${control} size-7 text-primary transition-transform duration-100 enabled:active:scale-90`;
 const action = 'grid h-7 w-6 place-items-center rounded-[4px] text-primary aria-pressed:text-key';
 // The actions the volume level slides in over: they fade out while it's open.
 const fading = `${action} ${fadeForVolume}`;
@@ -53,6 +53,8 @@ export function PlayerBar() {
   const [hidden, setHidden] = useState(false);
   const [contentHidden, setContentHidden] = useState(false);
   const [pressed, setPressed] = useState(false);
+  const [prevPulse, setPrevPulse] = useState(0);
+  const [nextPulse, setNextPulse] = useState(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revealRafRef = useRef<number>(0);
 
@@ -160,14 +162,30 @@ export function PlayerBar() {
             <ShuffleIcon size={28} />
           </button>
           <div className="flex items-center gap-1.5">
-            <button className={transport} disabled={!hasTrack} aria-label="Previous" onClick={previous}>
-              <BackwardIcon size={26} />
+            <button
+              className={transport}
+              disabled={!hasTrack}
+              aria-label="Previous"
+              onClick={() => {
+                setPrevPulse((n) => n + 1);
+                previous();
+              }}
+            >
+              <BackwardIcon size={26} pulse={prevPulse} />
             </button>
             <button className={transport} disabled={!hasTrack} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
               <PlayPauseIcon playing={playing} size={28} />
             </button>
-            <button className={transport} disabled={!hasTrack || !hasNext} aria-label="Next" onClick={next}>
-              <ForwardIcon size={26} />
+            <button
+              className={transport}
+              disabled={!hasTrack || !hasNext}
+              aria-label="Next"
+              onClick={() => {
+                setNextPulse((n) => n + 1);
+                next();
+              }}
+            >
+              <ForwardIcon size={26} pulse={nextPulse} />
             </button>
           </div>
           <button

@@ -87,20 +87,38 @@ function Transport() {
   const shuffle = usePlayer((s) => s.shuffle);
   const repeat = usePlayer((s) => s.repeat);
   const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
+  const [prevPulse, setPrevPulse] = useState(0);
+  const [nextPulse, setNextPulse] = useState(0);
 
   return (
     <div className="flex h-13 w-full items-center justify-between">
       <button className={toggle} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
         <ShuffleIcon size={30} />
       </button>
-      <button className={skip} disabled={!hasTrack} aria-label="Previous" onClick={previous}>
-        <BackwardIcon size={40} />
+      <button
+        className={skip}
+        disabled={!hasTrack}
+        aria-label="Previous"
+        onClick={() => {
+          setPrevPulse((n) => n + 1);
+          previous();
+        }}
+      >
+        <BackwardIcon size={40} pulse={prevPulse} />
       </button>
       <button className={`${transportButton} size-14 text-primary`} disabled={!hasTrack} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
         <PlayPauseIcon playing={playing} size={48} />
       </button>
-      <button className={skip} disabled={!hasTrack || !hasNext} aria-label="Next" onClick={next}>
-        <ForwardIcon size={40} />
+      <button
+        className={skip}
+        disabled={!hasTrack || !hasNext}
+        aria-label="Next"
+        onClick={() => {
+          setNextPulse((n) => n + 1);
+          next();
+        }}
+      >
+        <ForwardIcon size={40} pulse={nextPulse} />
       </button>
       <button
         className={toggle}

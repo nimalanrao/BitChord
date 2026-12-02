@@ -47,6 +47,9 @@
   --animate-spin: spin 1s linear infinite;
   --animate-shimmer: shimmer 1.6s ease-in-out infinite;
   --animate-matching: matching 1.4s ease-in-out infinite alternate;
+  --animate-skip-in: skip-in 0.38s var(--spring-soft) both;
+  --animate-skip-mid: skip-mid 0.38s var(--spring-soft) both;
+  --animate-skip-out: skip-out 0.38s var(--spring-soft) both;
 
   @keyframes menu-in {
     from {
@@ -107,6 +110,40 @@
   @keyframes matching {
     to {
       opacity: 0.7;
+    }
+  }
+  @keyframes skip-in {
+    from {
+      transform: translate(5px, 14px) scale(0.01);
+      opacity: 0;
+    }
+    55% {
+      opacity: 1;
+    }
+    to {
+      transform: translate(10.915px, 14px) scale(1);
+      opacity: 1;
+    }
+  }
+  @keyframes skip-mid {
+    from {
+      transform: translate(10.915px, 14px) scale(1);
+    }
+    to {
+      transform: translate(22.71px, 14px) scale(1);
+    }
+  }
+  @keyframes skip-out {
+    from {
+      transform: translate(22.71px, 14px) scale(1);
+      opacity: 1;
+    }
+    70% {
+      opacity: 0;
+    }
+    to {
+      transform: translate(28.5px, 14px) scale(0.01);
+      opacity: 0;
     }
   }
   @keyframes pill-catch {
