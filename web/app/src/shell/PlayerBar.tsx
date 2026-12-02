@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { LiquidGlassPill } from '@/components/LiquidGlassPill';
 import {
   BackwardIcon,
   ForwardIcon,
@@ -34,6 +35,11 @@ export function PlayerBar() {
   const toggleSidePanel = useUi((s) => s.toggleSidePanel);
   const fullScreenPhase = useUi((s) => s.fullScreenPhase);
   const setFullScreen = useUi((s) => s.setFullScreen);
+  const liquidGlass = useUi((s) => s.liquidGlass);
+  const [webglFailed, setWebglFailed] = useState(false);
+  const onWebglFallback = useCallback(() => setWebglFailed(true), []);
+  const useLiquid = liquidGlass && !webglFailed;
+  const pillRef = useRef<HTMLDivElement>(null);
   const hasTrack = usePlayer((s) => s.nowPlaying !== null);
   const videoId = usePlayer((s) => s.nowPlaying?.videoId ?? null);
   const artworkUrl = usePlayer((s) => s.nowPlaying?.artworkUrl ?? null);
@@ -117,9 +123,10 @@ export function PlayerBar() {
       {/* Untransformed wrapper so FullScreenPlayer always measures the resting pill bounds. */}
       <div data-player-pill className="relative h-(--player-pill-height) w-[min(668px,100%)] rounded-pill">
         <div
+          ref={pillRef}
           data-pill-catching={catching || undefined}
           onAnimationEnd={() => setCatching(false)}
-          className={`glass-pill group/pill relative size-full rounded-pill px-4 ${
+          className={`${useLiquid ? '' : 'glass-pill '}group/pill relative size-full rounded-pill px-4 ${
             hidden ? 'pointer-events-none invisible' : 'pointer-events-auto visible'
           } ${hasTrack ? 'cursor-pointer' : ''}`}
           style={{
@@ -146,8 +153,11 @@ export function PlayerBar() {
             setFullScreen(true);
           }}
         >
+          {useLiquid && (
+            <LiquidGlassPill pillRef={pillRef} active={!hidden} sidePanel={sidePanel} onFallback={onWebglFallback} />
+          )}
           <div
-            className="grid size-full grid-cols-[184px_minmax(180px,427px)_minmax(57px,auto)] items-center"
+            className="relative z-1 grid size-full grid-cols-[184px_minmax(180px,427px)_minmax(57px,auto)] items-center"
             style={{
               opacity: contentHidden ? 0 : 1,
               transition: contentHidden ? 'opacity 0.08s ease-out' : 'opacity 0.2s ease-out',

@@ -190,6 +190,8 @@ export default function SettingsPage() {
   const setShareHistory = useHistorySettings((s) => s.setShare);
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
+  const liquidGlass = useUi((s) => s.liquidGlass);
+  const setLiquidGlass = useUi((s) => s.setLiquidGlass);
   const { setAutoplay, setCrossfade, setAutomix, setAutomixBars, setShowNerdStats } = usePlayer.getState();
   const [section, setSection] = useState<SettingsSection>('root');
   const [query, setQuery] = useState('');
@@ -362,6 +364,14 @@ export default function SettingsPage() {
               <p className={settingsUi.footer}>
                 Choose System to automatically follow your device’s dark or light mode, or pick Light or Dark directly. Saved automatically.
               </p>
+              <section className={`${settingsUi.group} mt-5`}>
+                <Toggle
+                  label="Liquid Glass Mini Player"
+                  detail="WebGL glass refraction, blur, and chromatic dispersion on the floating player bar."
+                  checked={liquidGlass}
+                  onChange={setLiquidGlass}
+                />
+              </section>
             </div>
           </>
         )}
@@ -420,7 +430,7 @@ export default function SettingsPage() {
   const showShareHistory = matches('share', 'listening activity', 'history', 'youtube');
   const showPlayback = matches('playback', 'crossfade', 'automix', 'blend', 'bars');
   const showContent = matches('content preferences', 'apple music', 'artist art', 'animated artwork', 'canvas', 'motion');
-  const showAppearance = matches('appearance', 'dark mode', 'light mode', 'theme', 'system');
+  const showAppearance = matches('appearance', 'dark mode', 'light mode', 'theme', 'system', 'liquid glass', 'mini player', 'chromatic');
   const showPerformance = matches('performance', 'stats for nerds', 'codec', 'bitrate', 'sample rate');
   const showLyrics = matches('lyrics', 'lyric sources', 'syllable', 'ttml');
   const anyMatch =
