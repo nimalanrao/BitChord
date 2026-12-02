@@ -25,6 +25,7 @@ import { useUi } from '@/state/ui';
 import { useHasVideo } from '@/state/video';
 import { useLyrics } from '@/lyrics/useLyrics';
 import { Credits, PageLink, pageLink } from './Lcd';
+import { DevMenu } from './DevMenu';
 import { LyricsPanel, preloadLyricFont } from './LyricsPanel';
 import { MeshBackdrop } from './MeshBackdrop';
 import { albumPageFor } from './nowPlayingLinks';
@@ -234,11 +235,13 @@ function DeferredMotionArtwork({
   artist,
   album,
   playing,
+  onVideoChange,
 }: {
   title: string | undefined;
   artist: string | undefined;
   album: string | undefined;
   playing: boolean;
+  onVideoChange?: (el: HTMLVideoElement | null) => void;
 }) {
   const motion = useTrackMotion(title, artist, album);
   if (!motion) return null;
@@ -248,6 +251,7 @@ function DeferredMotionArtwork({
       motion={motion}
       className="absolute inset-0 size-full rounded-[inherit] object-cover opacity-0 transition-opacity duration-600 ease-in data-ready:opacity-100"
       playing={playing}
+      onVideoChange={onVideoChange}
     />
   );
 }
@@ -285,6 +289,7 @@ export function FullScreenPlayer() {
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [settled, setSettled] = useState(false);
   const [blurReady, setBlurReady] = useState(false);
+  const [motionVideo, setMotionVideo] = useState<HTMLVideoElement | null>(null);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const browserFullScreen = useBrowserFullScreen();
   const close = useRef<HTMLButtonElement>(null);
@@ -570,7 +575,13 @@ export function FullScreenPlayer() {
         onPointerDown={wake}
         onKeyDown={wake}
       >
-      <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing} active={settled && !theater} paused={isClosing} />
+      <MeshBackdrop
+        artworkUrl={nowPlaying.artworkUrl}
+        motionVideo={motionVideo}
+        playing={playing}
+        active={settled && !theater}
+        paused={isClosing}
+      />
       {theater && (
         <div className="pointer-events-none absolute inset-0 animate-fade-in bg-black">
           <VideoSurface fit="contain" className="size-full" />
@@ -580,6 +591,7 @@ export function FullScreenPlayer() {
       <button ref={close} data-fs-corner className={`${corner} top-4 left-5`} aria-label="Close" onClick={() => setFullScreen(false)}>
         <ChevronDown size={22} />
       </button>
+      <DevMenu className={hidden} />
       {/* The music video's quality, just inside the full-screen button. */}
       {video && (
         <div data-fs-corner className={`absolute top-[18px] z-1${hidden}${document.fullscreenEnabled ? ' right-15' : ' right-5'}`}>
@@ -665,6 +677,7 @@ export function FullScreenPlayer() {
                     artist={nowPlaying.artist}
                     album={track?.album?.name}
                     playing={playing}
+                    onVideoChange={setMotionVideo}
                   />
                 )}
                 {video && !theater && <VideoSurface className="absolute inset-0" />}

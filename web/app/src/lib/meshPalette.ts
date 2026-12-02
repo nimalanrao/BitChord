@@ -54,31 +54,31 @@ function hslToRgb(h: number, s: number, l: number): Vec3 {
   return [clamp(hue(h + 1 / 3), 0, 1), clamp(hue(h), 0, 1), clamp(hue(h - 1 / 3), 0, 1)];
 }
 
-/** Shapes an HSL colour so perceptual Rec.709 luminance stays consistent across hues (yellow vs blue/red). */
+/** Shapes an HSL colour so perceptual Rec.709 luminance stays consistent across hues (yellow vs blue/purple/red). */
 function shapeHsl(h: number, s: number, targetLuma: number): Vec3 {
   let l = targetLuma;
   let rgb = hslToRgb(h, s, l);
-  const y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-  if (y > 1e-4) {
-    l = clamp(l + (targetLuma - y) * 0.75, 0.05, 0.72);
+  for (let pass = 0; pass < 2; pass++) {
+    const y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    if (y <= 1e-4) break;
+    l = clamp(l + (targetLuma - y) * 0.8, 0.06, 0.86);
     rgb = hslToRgb(h, s, l);
   }
   return rgb;
 }
 
 /**
- * Reduces raw RGBA cover pixels into a cohesive 3-colour Apple TV mood palette:
- * ignores white/black borders via midtone-chroma weighting, picks up to 2 main hues,
- * and shapes saturation & lightness so white lyrics stay legible without muddiness.
+ * Reduces raw RGBA pixels (static cover or live Canvas video frame) into a cohesive
+ * 3-colour Apple TV mood palette: ignores white/black borders via midtone-chroma weighting,
+ * captures soft pastels (e.g. dusty lavender), picks up to 2 hues, and balances perceptual luma.
  */
-export function trioFromPixels(data: ArrayLike<number>): BackdropTrio {
+export function trioFromPixels(data: ArrayLike<number>, pastelThreshold = 0.03): BackdropTrio {
   const BINS = 12;
   const bins = Array.from({ length: BINS }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
   let sumR = 0;
   let sumG = 0;
   let sumB = 0;
   let sumL = 0;
-  let sumS = 0;
   let count = 0;
 
   for (let i = 0; i + 2 < data.length; i += 4) {
@@ -90,12 +90,12 @@ export function trioFromPixels(data: ArrayLike<number>): BackdropTrio {
     sumG += g;
     sumB += b;
     sumL += l;
-    sumS += s;
     count++;
 
     const midtone = Math.sin(Math.PI * l);
-    const w = s * s * midtone;
-    if (w > 0.008) {
+    // Sub-quadratic chroma keeps subtle pastels (e.g. dusty lavender s~0.08) instead of dropping them to gray.
+    const w = s > pastelThreshold ? Math.pow(s, 1.15) * midtone : 0;
+    if (w > 0.01) {
       const bin = bins[Math.floor(h * BINS) % BINS]!;
       bin.w += w;
       bin.r += r * w;
@@ -106,22 +106,21 @@ export function trioFromPixels(data: ArrayLike<number>): BackdropTrio {
   if (count === 0) return FALLBACK_TRIO;
 
   const avgL = sumL / count;
-  const avgS = sumS / count;
   let bestIdx = 0;
   for (let i = 1; i < BINS; i++) {
     if (bins[i]!.w > bins[bestIdx]!.w) bestIdx = i;
   }
   const best = bins[bestIdx]!;
 
-  // Achromatic / black-and-white cover: keep refined neutral charcoal tones.
-  if (best.w / count < 0.012 || avgS < 0.08) {
+  // Truly achromatic / black-and-white cover: keep refined neutral charcoal tones.
+  if (best.w / count < 0.012) {
     const [nh, ns] = rgbToHsl(sumR / count, sumG / count, sumB / count);
-    const s = Math.min(ns, 0.07);
-    const k = avgL < 0.18 ? 0.78 : 1;
+    const s = Math.min(ns, 0.06);
+    const k = avgL < 0.16 ? 0.8 : 1;
     return {
-      deep: hslToRgb(nh, s, 0.08 * k),
-      prim: hslToRgb(nh, s, 0.17 * k),
-      acc: hslToRgb(nh, s, 0.3 * k),
+      deep: hslToRgb(nh, s, 0.12 * k),
+      prim: hslToRgb(nh, s, 0.24 * k),
+      acc: hslToRgb(nh, s, 0.4 * k),
     };
   }
 
@@ -132,7 +131,7 @@ export function trioFromPixels(data: ArrayLike<number>): BackdropTrio {
   for (let i = 0; i < BINS; i++) {
     const dist = Math.min(Math.abs(i - bestIdx), BINS - Math.abs(i - bestIdx));
     if (dist < 2) continue;
-    if (bins[i]!.w >= best.w * 0.25 && (secondIdx === -1 || bins[i]!.w > bins[secondIdx]!.w)) {
+    if (bins[i]!.w >= best.w * 0.22 && (secondIdx === -1 || bins[i]!.w > bins[secondIdx]!.w)) {
       secondIdx = i;
     }
   }
@@ -141,12 +140,34 @@ export function trioFromPixels(data: ArrayLike<number>): BackdropTrio {
       ? rgbToHsl(bins[secondIdx]!.r / bins[secondIdx]!.w, bins[secondIdx]!.g / bins[secondIdx]!.w, bins[secondIdx]!.b / bins[secondIdx]!.w)
       : [(ph + 0.06) % 1, ps, pl];
 
-  const darkScale = avgL < 0.18 ? 0.72 + (avgL / 0.18) * 0.28 : 1;
+  const darkScale = avgL < 0.14 ? 0.78 + (avgL / 0.14) * 0.22 : 1;
   return {
-    deep: shapeHsl(ph, clamp(ps * 0.85, 0.24, 0.58), clamp(0.08 + pl * 0.05, 0.07, 0.12) * darkScale),
-    prim: shapeHsl(ph, clamp(ps * 1.12, 0.42, 0.76), clamp(0.18 + pl * 0.1, 0.17, 0.27) * darkScale),
-    acc: shapeHsl(ah, clamp(as * 1.18, 0.48, 0.84), clamp(0.28 + al * 0.12, 0.28, 0.4) * darkScale),
+    deep: shapeHsl(ph, clamp(Math.max(ps * 1.15, 0.34), 0.28, 0.72), clamp(0.14 + pl * 0.08, 0.13, 0.22) * darkScale),
+    prim: shapeHsl(ph, clamp(Math.max(ps * 1.45, 0.46), 0.44, 0.88), clamp(0.28 + pl * 0.14, 0.28, 0.42) * darkScale),
+    acc: shapeHsl(ah, clamp(Math.max(as * 1.55, 0.52), 0.48, 0.92), clamp(0.42 + al * 0.16, 0.42, 0.56) * darkScale),
   };
+}
+
+/** Samples the current frame of a playing Motion Artwork / Canvas video into a reduced trio. */
+export function trioFromVideo(
+  video: HTMLVideoElement,
+  scratch: HTMLCanvasElement,
+  pastelThreshold = 0.03,
+): BackdropTrio | null {
+  if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return null;
+  const side = 24;
+  if (scratch.width !== side || scratch.height !== side) {
+    scratch.width = side;
+    scratch.height = side;
+  }
+  const ctx = scratch.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  try {
+    ctx.drawImage(video, 0, 0, side, side);
+    return trioFromPixels(ctx.getImageData(0, 0, side, side).data, pastelThreshold);
+  } catch {
+    return null;
+  }
 }
 
 /** Fast synchronous fallback when only the 4x4 meshPalette cells are cached so far. */
@@ -163,12 +184,13 @@ export function trioFromCells(cells: Rgb[] | null): BackdropTrio {
   return trioFromPixels(rgba);
 }
 
-export function cachedBackdropTrio(url: string | null | undefined): BackdropTrio | null {
-  return url ? (trioCache.get(url) ?? null) : null;
+export function cachedBackdropTrio(url: string | null | undefined, pastelThreshold = 0.03): BackdropTrio | null {
+  return url ? (trioCache.get(`${url}@${pastelThreshold.toFixed(3)}`) ?? null) : null;
 }
 
-export async function loadBackdropTrio(url: string): Promise<BackdropTrio> {
-  const known = trioCache.get(url);
+export async function loadBackdropTrio(url: string, pastelThreshold = 0.03): Promise<BackdropTrio> {
+  const key = `${url}@${pastelThreshold.toFixed(3)}`;
+  const known = trioCache.get(key);
   if (known) return known;
   const img = new Image();
   img.crossOrigin = 'anonymous';
@@ -181,8 +203,8 @@ export async function loadBackdropTrio(url: string): Promise<BackdropTrio> {
   canvas.width = canvas.height = side;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0, side, side);
-  const trio = trioFromPixels(ctx.getImageData(0, 0, side, side).data);
-  trioCache.set(url, trio);
+  const trio = trioFromPixels(ctx.getImageData(0, 0, side, side).data, pastelThreshold);
+  trioCache.set(key, trio);
   if (trioCache.size > 48) {
     const oldest = trioCache.keys().next().value;
     if (oldest) trioCache.delete(oldest);

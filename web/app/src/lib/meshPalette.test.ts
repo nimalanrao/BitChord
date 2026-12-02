@@ -49,10 +49,25 @@ describe('trioFromPixels', () => {
     expect(chroma(trio.acc)).toBeLessThan(0.04);
   });
 
+  it('extracts dusty lavender from pastel covers with a B&W centre instead of falling back to gray', () => {
+    // Ariana Grande "My Everything": ~65% muted dusty lavender (#877b8d), ~35% B&W portrait
+    const pixels = solidPixels([
+      ...Array.from({ length: 65 }, (): [number, number, number] => [135, 123, 141]),
+      ...Array.from({ length: 20 }, (): [number, number, number] => [220, 220, 220]),
+      ...Array.from({ length: 15 }, (): [number, number, number] => [35, 35, 35]),
+    ]);
+    const trio = trioFromPixels(pixels);
+    expect(chroma(trio.prim)).toBeGreaterThan(0.18);
+    expect(luma(trio.prim)).toBeGreaterThan(0.24);
+    // Purple/lavender: R and B clearly stronger than G
+    expect(trio.prim[2]).toBeGreaterThan(trio.prim[1]);
+    expect(trio.prim[0]).toBeGreaterThan(trio.prim[1]);
+  });
+
   it('keeps dark covers moody and dark', () => {
     const pixels = solidPixels(Array.from({ length: 100 }, (): [number, number, number] => [18, 22, 34]));
     const trio = trioFromPixels(pixels);
-    expect(luma(trio.deep)).toBeLessThan(0.14);
-    expect(luma(trio.prim)).toBeLessThan(0.28);
+    expect(luma(trio.deep)).toBeLessThan(0.22);
+    expect(luma(trio.prim)).toBeLessThan(0.38);
   });
 });
