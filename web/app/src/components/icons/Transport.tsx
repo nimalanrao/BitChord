@@ -70,27 +70,49 @@ const SHUFFLE_SHAFT = 'M8.85 10.22h1.5c1.75 0 2.45.93 4.2 2.98l1.15 1.42c1.75 2.
 const SHUFFLE_HEAD =
   'M20.767 20.44a.81.81 0 00.49-.183l2.58-2.174c.316-.266.316-.681 0-.955l-2.58-2.183a.81.81 0 00-.49-.183c-.415 0-.673.258-.673.673v4.332c0 .415.258.673.673.673z';
 
-function ShuffleArrow({ className }: { className?: string }) {
+function ShuffleArrow({ strandClass, headClass, active }: { strandClass?: string; headClass?: string; active: boolean }) {
   return (
-    <g className={className}>
-      <g transform="translate(0 -13.915)">
-        <path d={SHUFFLE_SHAFT} fill="none" stroke="currentColor" strokeWidth={1.68} strokeLinecap="round" />
-        <path d={SHUFFLE_HEAD} />
+    <g transform="translate(0 -13.915)">
+      <path
+        d={SHUFFLE_SHAFT}
+        pathLength={1}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.68}
+        strokeLinecap="round"
+        strokeDasharray={active ? 1 : undefined}
+        className={strandClass}
+      />
+      <g transform="translate(21.8 17.6)">
+        <g className={headClass}>
+          <g transform="translate(-21.8 -17.6)">
+            <path d={SHUFFLE_HEAD} />
+          </g>
+        </g>
       </g>
     </g>
   );
 }
 
-/** Apple's shuffle icon: the two crossing arrows weave/swap tracks and dart forward on each `pulse`. */
+/** Apple's shuffle icon: the two crossing strands flow forward in DNA-helix stagger and shoot out the arrowheads. */
 export function ShuffleIcon({ size = 24, pulse = 0, ...props }: IconProps & { pulse?: number }) {
+  const active = pulse > 0;
   return (
     <svg width={size} height={size} viewBox={TRANSPORT} fill="currentColor" aria-hidden="true" {...props}>
       <g key={pulse}>
         <g transform="translate(0 13.915)">
-          <ShuffleArrow className={pulse > 0 ? 'animate-shuffle-a' : undefined} />
+          <ShuffleArrow
+            active={active}
+            strandClass={active ? 'animate-shuffle-strand-a' : undefined}
+            headClass={active ? 'animate-shuffle-head-a' : undefined}
+          />
         </g>
         <g transform="translate(0 13.915) scale(1 -1)">
-          <ShuffleArrow className={pulse > 0 ? 'animate-shuffle-b' : undefined} />
+          <ShuffleArrow
+            active={active}
+            strandClass={active ? 'animate-shuffle-strand-b' : undefined}
+            headClass={active ? 'animate-shuffle-head-b' : undefined}
+          />
         </g>
       </g>
     </svg>

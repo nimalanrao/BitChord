@@ -50,8 +50,10 @@
   --animate-skip-in: skip-in 0.38s var(--spring-soft) both;
   --animate-skip-mid: skip-mid 0.38s var(--spring-soft) both;
   --animate-skip-out: skip-out 0.38s var(--spring-soft) both;
-  --animate-shuffle-a: shuffle-arrow 0.42s var(--spring-soft) both;
-  --animate-shuffle-b: shuffle-arrow 0.42s var(--spring-soft) 0.055s both;
+  --animate-shuffle-strand-a: shuffle-strand 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-shuffle-strand-b: shuffle-strand 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.07s both;
+  --animate-shuffle-head-a: shuffle-head 0.32s var(--spring-soft) 0.1s both;
+  --animate-shuffle-head-b: shuffle-head 0.32s var(--spring-soft) 0.17s both;
   --animate-repeat-spin: repeat-spin 0.46s var(--spring-soft) both;
   --animate-repeat-one: repeat-one 0.44s var(--spring-hero) both;
 
@@ -150,15 +152,31 @@
       opacity: 0;
     }
   }
-  @keyframes shuffle-arrow {
+  @keyframes shuffle-strand {
     0% {
-      transform: translate(0, 0) scaleY(-1);
+      stroke-dashoffset: 1;
+      opacity: 0.35;
     }
-    45% {
-      transform: translate(2.6px, 0) scaleY(0.22);
+    30% {
+      opacity: 1;
     }
     100% {
-      transform: translate(0, 0) scaleY(1);
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+  }
+  @keyframes shuffle-head {
+    0% {
+      transform: translate(-3.2px, 0) scale(0.5);
+      opacity: 0;
+    }
+    55% {
+      transform: translate(1.4px, 0) scale(1.08);
+      opacity: 1;
+    }
+    100% {
+      transform: translate(0, 0) scale(1);
+      opacity: 1;
     }
   }
   @keyframes repeat-spin {
