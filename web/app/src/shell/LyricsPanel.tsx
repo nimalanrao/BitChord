@@ -41,13 +41,15 @@ let lyricFontLoaded = false;
 let sharedLyricSheet: CSSStyleSheet | null = null;
 
 /**
- * Suppresses every residual line blur (including .scroll-exiting) while `no-blur`
- * is active during initial text layout / transitions, and isolates each line's
- * paint/layout so enabling blur after text render doesn't stall the main thread.
+ * Keeps lyric line transitions 60fps:
+ *  - Suppresses residual blur while `no-blur` is active during mount/track swaps.
+ *  - Restricts `.lyrics-line` transitions to GPU-composited `opacity, transform`
+ *    (removing `filter` from the transition list so advancing to the next line
+ *    doesn't re-rasterize Gaussian blurs on ~8 lines every frame for 700ms).
  */
 const NO_BLUR =
-  ':host([no-blur]) .lyrics-line { filter: none !important; transition: none !important; }' +
-  ' .lyrics-line { contain: layout style; transition: filter 0.32s ease-out; }';
+  ':host([no-blur]) .lyrics-line { filter: none !important; }' +
+  ' .lyrics-line { contain: layout style; transition-property: opacity, transform !important; }';
 
 function getLyricSheet(): CSSStyleSheet {
   if (!sharedLyricSheet) {
