@@ -572,9 +572,9 @@ export function FullScreenPlayer() {
         onPointerDown={wake}
         onKeyDown={wake}
       >
-      {/* Frosted glass morph shell: stays warm at 1% in full-screen and ramps to 100% as it shrinks to the pill. */}
-      <div data-fs-glass className="glass-pill pointer-events-none absolute inset-0" aria-hidden="true" />
-      <div data-fs-mesh className="pointer-events-none absolute inset-0">
+      {/* Frosted glass morph shell: sits behind the mesh at 100% blur so it expands/shrinks cleanly without tinting the mesh. */}
+      <div data-fs-glass className="glass-pill pointer-events-none absolute inset-0 -z-2" aria-hidden="true" />
+      <div data-fs-mesh className="pointer-events-none absolute inset-0 -z-1 isolate">
         <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing} />
       </div>
       {theater && (
