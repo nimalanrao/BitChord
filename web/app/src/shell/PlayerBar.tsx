@@ -97,7 +97,7 @@ export function PlayerBar() {
         revealRafRef.current = requestAnimationFrame(() => {
           setContentHidden(false);
         });
-      }, 280);
+      }, 340);
     } else if (fullScreenPhase === 'closed') {
       setHidden(false);
       setContentHidden(false);

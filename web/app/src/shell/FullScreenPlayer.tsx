@@ -315,27 +315,20 @@ export function FullScreenPlayer() {
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const launchOpen = (fromClip: string, fromArt: string | null, fromOpacity = 1) => {
+    const launchOpen = (fromClip: string, fromArt: string | null) => {
       hasOpenedRef.current = true;
       cancelAnims();
       root.style.clipPath = '';
       root.style.opacity = '';
       if (artFly) artFly.style.transform = '';
       if (!reducedMotion) {
-        root.style.willChange = 'clip-path, opacity';
+        root.style.willChange = 'clip-path';
         const nextAnims: Animation[] = [];
         const clipAnim = runAnim(root, [{ clipPath: fromClip }, { clipPath: OPEN_CLIP }], {
           duration: 420,
           easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
         });
         if (clipAnim) nextAnims.push(clipAnim);
-        if (fromOpacity < 0.99) {
-          const opacityAnim = runAnim(root, [{ opacity: fromOpacity }, { opacity: 1 }], {
-            duration: 120,
-            easing: 'ease-out',
-          });
-          if (opacityAnim) nextAnims.push(opacityAnim);
-        }
         if (artFly && fromArt && fromArt !== IDENTITY_TRANSFORM) {
           artFly.style.willChange = 'transform';
           const artAnim = runAnim(artFly, [{ transform: fromArt }, { transform: IDENTITY_TRANSFORM }], {
@@ -353,7 +346,7 @@ export function FullScreenPlayer() {
     if (fullScreenPhase === 'opening') {
       if (hasOpenedRef.current) {
         const cur = readMorphState(root, artFly, getPillClipPath());
-        launchOpen(cur.clip, cur.art, cur.opacity);
+        launchOpen(cur.clip, cur.art);
         return;
       }
 
@@ -399,21 +392,14 @@ export function FullScreenPlayer() {
 
       root.dataset.fsPhase = 'closing';
       if (!reducedMotion) {
-        root.style.willChange = 'clip-path, opacity';
+        root.style.willChange = 'clip-path';
         const nextAnims: Animation[] = [];
         const clipAnim = runAnim(root, [{ clipPath: cur.clip }, { clipPath: pillClip }], {
           duration: 360,
           easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
           fill: 'forwards',
         });
-        const opacityAnim = runAnim(root, [{ opacity: cur.opacity }, { opacity: 0 }], {
-          duration: 140,
-          delay: 280,
-          easing: 'ease-out',
-          fill: 'forwards',
-        });
         if (clipAnim) nextAnims.push(clipAnim);
-        if (opacityAnim) nextAnims.push(opacityAnim);
         if (artFly && artFlip) {
           artFly.style.willChange = 'transform';
           const artAnim = runAnim(artFly, [{ transform: cur.art }, { transform: artFlip }], {
@@ -426,7 +412,7 @@ export function FullScreenPlayer() {
         animsRef.current = nextAnims;
       }
 
-      const timer = setTimeout(() => finishCloseFullScreen(), reducedMotion ? 16 : 430);
+      const timer = setTimeout(() => finishCloseFullScreen(), reducedMotion ? 16 : 360);
       return () => clearTimeout(timer);
     }
   }, [fullScreenPhase, setFullScreenPhase, finishCloseFullScreen]);
